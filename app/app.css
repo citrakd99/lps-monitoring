@@ -378,3 +378,6 @@ html.ro button:disabled[data-act] { opacity: 1; cursor: default; }
 .chip.mpk-s { background: var(--mp-s); color: #fff; } .chip.mpk-p { background: var(--mp-p); color: #1c1204; }
 .kpi.mpk-s, .mp-box.mpk-s { border-left: 4px solid var(--mp-s); } .kpi.mpk-p, .mp-box.mpk-p { border-left: 4px solid var(--mp-p); }
 .mp-box { padding: 4px 0 4px 10px; margin-top: 8px; } .mp-h { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+/* grafik manpower: angka total di atas batang; di layar sempit grafik digeser agar angka terbaca */
+.mp-sc svg.chart { min-width: 620px; }
+svg.chart text.mp-v { font-size: 11px; font-weight: 700; fill: var(--text, currentColor); stroke: var(--surface); stroke-width: 3px; paint-order: stroke; }
