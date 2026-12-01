@@ -1807,7 +1807,7 @@ function vMp() {
 }
 function mpChart(hariL) {
   if (!hariL.length) return '<p class="muted">Tidak ada tanggal.</p>';
-  const W = 640, H = 220, L = 34, R = 10, T = 12, B = 26, n = hariL.length;
+  const W = 640, H = 220, L = 34, R = 10, T = 22, B = 26, n = hariL.length;
   const data = hariL.map(x => { const a = mpAktD(x); return { d: x, plan: mpPk(mpPlanD(x)), akt: mpAk(a), s: a && UI.mpK !== 'p' ? a.sn : 0, p: a && UI.mpK !== 's' ? a.pn : 0 }; });
   const max = Math.max(...data.map(x => Math.max(x.plan, x.akt || 0)), 10), bw = (W - L - R) / n;
   const y = v => T + (H - T - B) * (1 - v / max), now = tgl();
@@ -1820,7 +1820,9 @@ function mpChart(hariL) {
     if (x.d.endsWith('-01') || i === 0 || new Date(x.d + 'T00:00:00').getDay() === 1) g += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${x.d.slice(8)}/${+x.d.slice(5, 7)}</text>`;
   });
   g += `<polyline points="${data.map((x, i) => `${L + bw * i},${y(x.plan)} ${L + bw * (i + 1)},${y(x.plan)}`).join(' ')}" stroke="var(--plan)" stroke-width="2.5" fill="none"/>`;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Manpower harian rencana vs aktual">${g}</svg>
+  data.forEach((x, i) => { if (x.akt != null) g += `<text class="mp-v" x="${L + bw * i + bw / 2}" y="${y(x.akt) - 4}" text-anchor="middle">${x.akt}</text>`; });
+  setTimeout(() => { const sc = $('.mp-sc'); if (sc) sc.scrollLeft = sc.scrollWidth; }); // di HP: langsung tampilkan hari terbaru
+  return `<div class="scroll mp-sc"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Manpower harian rencana vs aktual">${g}</svg></div>
     <div class="legend"><span><i style="background:var(--plan)"></i>Rencana harian (MP-Master)</span><span><i style="background:var(--ok)"></i>Aktual ≥ rencana</span><span><i style="background:var(--bad)"></i>Aktual &lt; rencana</span>${UI.mpK ? '' : '<span class="muted">Batang: bagian gelap (bawah) = staf, bagian terang (atas) = pekerja</span>'}</div>`;
 }
 
