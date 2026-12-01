@@ -20,7 +20,7 @@ function lsKunci(baru, akhir) {
 }
 const KEY = RO ? lsKunci('lps-spv', 'spv') : lsKunci('lps-v1', 'v1');
 // aksi yang boleh di mode SPV: navigasi, filter, detail, sinkron (tarik)
-const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
+const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'mp-k', 'mp-go', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
   'goto-dok', 'fprio', 'day', 'goto-ready', 'goto-komit', 'tl-goto', 'hmode', 'h-tab', 'log-goto', 'log-all', 'log-buka', 'kw', 'rantai', 'r-tgl', 'r-all']);
 const RO_TAMPIL = new Set(['kst', 'sepakat', 'waste']); // tombol status: tetap terlihat (menunjukkan status) tapi nonaktif
 function roLock(root) {
@@ -66,7 +66,7 @@ const opt = (v, cur, label) => `<option value="${esc(v)}"${String(v) === String(
 const pct = (x, d = 0) => x == null || isNaN(x) ? '–' : (x * 100).toFixed(d) + '%';
 
 let D = null;
-const UI = { hTab: '', lgFrom: null, lgTo: null, lgPeny: '', lgDis: '', lgPic: '', lgQ: '', lgAll: false, lgWaste: '', wBuka: {}, wPilih: false, rBuka: {}, jdBuka: {}, view: 'dash', week: '', jSearch: '', jDis: '', jLook: '2', jFrom: null, harianTgl: null, focus: null, fPrio: '', sd: 'mp', mpTgl: null, mpAll: false, dokF: 'open', dokScope: '', dokJenis: '', dokSub: '', dokQ: '', dokTutup: [], llF: '', llDis: '', llQ: '', kTo: '' };
+const UI = { hTab: '', lgFrom: null, lgTo: null, lgPeny: '', lgDis: '', lgPic: '', lgQ: '', lgAll: false, lgWaste: '', wBuka: {}, wPilih: false, rBuka: {}, jdBuka: {}, view: 'dash', week: '', jSearch: '', jDis: '', jLook: '2', jFrom: null, harianTgl: null, focus: null, fPrio: '', sd: 'mp', mpTgl: null, mpAll: false, dokF: 'open', dokScope: '', dokJenis: '', dokSub: '', dokQ: '', dokTutup: [], llF: '', llDis: '', llQ: '', kTo: '', mpK: '' };
 
 /* ---------- tanggal ---------- */
 const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -1747,6 +1747,12 @@ function vSD() {
 const HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const hariOf = d => HARI[new Date(d + 'T00:00:00').getDay()];
 const mpCls = (a, p) => a == null || !p ? '' : a >= p ? 'ok' : a >= p * .8 ? 'warn' : 'bad';
+/* STAF / PEKERJA: aktual = kolom staff_* / pekerja_* laporan harian; rencana = blok "Site Management" MP-Master (grup STAF) = staf, CSA & MEP = pekerja */
+const MP_K = { '': 'Staf + pekerja', s: 'Staf', p: 'Pekerja' };
+const mpTag = k => `<span class="chip mpk-${k}">${MP_K[k]}</span>`;
+const mpPk = P => UI.mpK === 's' ? P.staf : UI.mpK === 'p' ? P.pek : P.all;
+const mpAk = A => !A ? null : UI.mpK === 's' ? A.sn : UI.mpK === 'p' ? A.pn : A.normal;
+const mpLk = A => !A ? null : UI.mpK === 's' ? A.sl : UI.mpK === 'p' ? A.pl : A.lembur;
 function vMp() {
   mpAuto();
   const id = drvId(mpSrc());
@@ -1758,7 +1764,11 @@ function vMp() {
     : `<div class="card"><b>Ambil aktual manpower dari laporan harian (Google Drive)</b>${planInfo}<p class="muted" style="font-size:13px">Tempel link Google Sheet yang berisi sheet <b>Manpower</b> (akses link: "Siapa saja yang memiliki link" – Pelihat). Aktual dibandingkan dengan rencana harian MP-Master.</p><button class="btn pri" data-act="mp-set">Atur link manpower</button></div>`;
   const noPlan = mpItems().length ? '' : '<p class="muted" style="font-size:13px">Rencana MP-Master belum ada – atur link Google Sheet MP-Master lewat tombol <b>Link</b>; yang tampil hanya aktual.</p>';
   const d = UI.mpTgl || tgl(), w = weekOf(d), P = mpPlanD(d), A = mpAktD(d), cw = weekOf(tgl());
-  const det = (o, l) => { const e = Object.entries(o || {}); return e.length ? `<div><h4 style="margin:6px 0 4px">${l}</h4>${e.map(([k, [n, lb]]) => `<div class="mp-row" style="grid-template-columns:1fr 4em 4em"><span>${esc(k)}</span><b class="n">${n}</b><small class="muted n">${lb ? '+' + lb + ' lembur' : ''}</small></div>`).join('')}</div>` : ''; };
+  const det = (o, k) => { if (UI.mpK && UI.mpK !== k) return ''; const e = Object.entries(o || {}).filter(([, v]) => v[0] || v[1]).sort((x, y) => y[1][0] - x[1][0]), j = i => e.reduce((t, [, v]) => t + (+v[i] || 0), 0);
+    return `<div class="mp-box mpk-${k}"><div class="mp-h">${mpTag(k)}<b>${j(0)} org</b>${j(1) ? `<small class="muted">+${j(1)} lembur</small>` : ''}</div>${e.map(([n, v]) => `<div class="mp-row" style="grid-template-columns:1fr 3em 6em"><span>${esc(n)}</span><b class="n">${+v[0] || 0}</b><small class="muted n">${+v[1] ? '+' + (+v[1]) + ' lembur' : ''}</small></div>`).join('') || '<p class="muted">–</p>'}</div>`; };
+  const ren = k => { if (UI.mpK && UI.mpK !== k) return ''; const L = mpItems().filter(i => (i.grup === 'STAF') === (k === 's') && mpPlanW(i, w) > 0);
+    return `<div class="mp-box mpk-${k}"><div class="mp-h">${mpTag(k)}<b>${L.reduce((t, i) => t + mpPlanW(i, w), 0)} org/hari</b></div>${L.map(i => `<div class="mp-row" style="grid-template-columns:1fr 3em"><span>${esc(i.nama)}<small class="muted"> · ${esc(k === 's' ? 'Site Management' : [i.grup, i.sub].filter(Boolean).join(' '))}</small></span><b class="n">${mpPlanW(i, w)}</b></div>`).join('') || '<p class="muted">Tidak ada rencana di minggu ini.</p>'}</div>`; };
+  const pk = mpPk(P), ak = mpAk(A), all = !UI.mpK;
   // jendela grafik & tabel: 4 minggu ke belakang s/d minggu tanggal terpilih
   const wA = Math.max(D.meta.weeks[0].w, (w ?? cw) - 3), wB = w ?? cw, dA = weekObj(wA)?.start, dB = [weekObj(wB)?.end, tgl()].filter(Boolean).sort()[0];
   const hariL = []; for (let x = dA; x && dB && x <= dB; x = addDays(x, 1)) hariL.push(x);
@@ -1770,44 +1780,47 @@ function vMp() {
     <button class="btn sm" data-act="mp-day" data-n="1" aria-label="Hari berikutnya">›</button>
     <span class="muted">${hariOf(d)} · W${w ?? '–'}</span>
   </div>
+  <div class="prio-f">${Object.entries(MP_K).map(([k, l]) => `<button type="button" data-act="mp-k" data-v="${k}" class="${UI.mpK === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="grid kpis">
-    <div class="kpi"><b>${P.all}</b><span>Rencana harian W${w ?? '–'} (MP-Master)</span></div>
-    <div class="kpi ${A ? mpCls(A.normal, P.all) : 'warn'}"><b>${A ? A.normal : '–'}</b><span>${A ? `Aktual · ${pct(P.all ? A.normal / P.all : null)} rencana · selisih ${A.normal - P.all > 0 ? '+' : ''}${A.normal - P.all}` : 'Aktual belum dilaporkan'}</span></div>
-    <div class="kpi ${A ? mpCls(A.sn, P.staf) : ''}"><b>${A ? A.sn : '–'}<small class="muted" style="font-size:13px"> / ${P.staf}</small></b><span>Staf aktual / rencana</span></div>
-    <div class="kpi ${A ? mpCls(A.pn, P.pek) : ''}"><b>${A ? A.pn : '–'}<small class="muted" style="font-size:13px"> / ${P.pek}</small></b><span>Pekerja aktual / rencana</span></div>
-    <div class="kpi info"><b>${A ? A.lembur : '–'}</b><span>Orang lembur${A ? ` (staf ${A.sl} · pekerja ${A.pl})` : ''}</span></div>
+    <div class="kpi"><b>${pk}</b><span>Rencana harian W${w ?? '–'}${all ? '' : ' · ' + MP_K[UI.mpK]}</span></div>
+    <div class="kpi ${A ? mpCls(ak, pk) : 'warn'}"><b>${A ? ak : '–'}</b><span>${A ? `Aktual${all ? '' : ' ' + MP_K[UI.mpK].toLowerCase()} · ${pct(pk ? ak / pk : null)} rencana · selisih ${ak - pk > 0 ? '+' : ''}${ak - pk}` : 'Aktual belum dilaporkan'}</span></div>
+    ${all ? `<div class="kpi mpk-s"><b>${A ? A.sn : '–'}<small class="muted" style="font-size:13px"> / ${P.staf}</small></b><span>${mpTag('s')} aktual / rencana</span></div>
+    <div class="kpi mpk-p"><b>${A ? A.pn : '–'}<small class="muted" style="font-size:13px"> / ${P.pek}</small></b><span>${mpTag('p')} aktual / rencana</span></div>` : ''}
+    <div class="kpi info"><b>${A ? mpLk(A) : '–'}</b><span>Orang lembur${A && all ? ` (staf ${A.sl} · pekerja ${A.pl})` : ''}</span></div>
   </div>
-  ${A?.det ? `<details class="card"><summary><b>Rincian per jabatan · ${fmt(d)}</b> <small class="muted">${A.by ? 'dilaporkan ' + esc(A.by) : ''}${A.at ? ' · ' + esc(A.at) : ''}</small></summary><div class="two">${det(A.det.s, 'Staf')}${det(A.det.p, 'Pekerja')}</div></details>` : ''}
-  <div class="card"><h3>Rencana vs aktual harian · W${wA}–W${wB}</h3>${mpChart(hariL)}</div>
-  <div class="card"><h3>Harian · W${wA}–W${wB}</h3><div class="scroll"><table class="tbl">
-    <tr><th>Tanggal</th><th class="n">Rencana</th><th class="n">Aktual</th><th class="n">Selisih</th><th class="n">%</th><th class="n">Staf a/r</th><th class="n">Pekerja a/r</th><th class="n">Lembur</th><th>Input</th></tr>
-    ${[...hariL].reverse().map(x => { const p = mpPlanD(x), a = mpAktD(x), df = a ? a.normal - p.all : null;
-      return `<tr${x === d ? ' style="background:var(--warn-bg)"' : ''} data-act="mp-go" data-v="${x}" style="cursor:pointer"><td>${hariOf(x)} ${fmt(x)}<br><small class="muted">W${weekOf(x)}</small></td><td class="n">${p.all}</td><td class="n"><b>${a ? a.normal : '–'}</b></td>
-        <td class="n"${df != null && df < 0 ? ' style="color:var(--bad)"' : ''}>${df == null ? '' : (df > 0 ? '+' : '') + df}</td><td class="n">${a && p.all ? pct(a.normal / p.all) : '–'}</td>
-        <td class="n">${a ? a.sn : '–'}<small class="muted"> / ${p.staf}</small></td><td class="n">${a ? a.pn : '–'}<small class="muted"> / ${p.pek}</small></td><td class="n">${a ? a.lembur : ''}</td><td><small class="muted">${a ? esc(a.by) : x <= tgl() ? '<span style="color:var(--warn)">belum dilaporkan</span>' : ''}</small></td></tr>`; }).join('')}
-  </table></div><p class="muted" style="font-size:12px">Aktual = orang hadir (jam normal, staf + pekerja); lembur = orang yang lembur dari jumlah itu. Rencana MP-Master: grup STAF = staf, grup lain = pekerja; angka mingguan berlaku untuk tiap hari di minggu itu. Ketuk baris untuk melihat rincian tanggal tsb.</p></div>
+  ${A?.det ? `<details class="card" open><summary><b>Aktual per jabatan · ${fmt(d)}</b> <small class="muted">${A.by ? 'dilaporkan ' + esc(A.by) : ''}${A.at ? ' · ' + esc(A.at) : ''}</small></summary><div class="two">${det(A.det.s, 's')}${det(A.det.p, 'p')}</div></details>`
+    : A ? `<p class="muted" style="font-size:13px">Laporan ${fmt(d)} tidak berisi rincian jabatan (hanya total staf & pekerja).</p>` : ''}
+  ${w != null && mpItems().length ? `<details class="card"><summary><b>Rencana W${w} per aktivitas (MP-Master)</b></summary><div class="two">${ren('s')}${ren('p')}</div></details>` : ''}
+  <div class="card"><h3>Rencana vs aktual harian${all ? '' : ' · ' + MP_K[UI.mpK]} · W${wA}–W${wB}</h3>${mpChart(hariL)}</div>
+  <div class="card"><h3>Harian${all ? '' : ' · ' + MP_K[UI.mpK]} · W${wA}–W${wB}</h3><div class="scroll"><table class="tbl">
+    <tr><th>Tanggal</th><th class="n">Rencana</th><th class="n">Aktual</th><th class="n">Selisih</th><th class="n">%</th>${all ? `<th class="n">${mpTag('s')} a/r</th><th class="n">${mpTag('p')} a/r</th>` : ''}<th class="n">Lembur</th><th>Input</th></tr>
+    ${[...hariL].reverse().map(x => { const p = mpPlanD(x), a = mpAktD(x), rp = mpPk(p), ra = mpAk(a), df = a ? ra - rp : null;
+      return `<tr${x === d ? ' style="background:var(--warn-bg)"' : ''} data-act="mp-go" data-v="${x}" style="cursor:pointer"><td>${hariOf(x)} ${fmt(x)}<br><small class="muted">W${weekOf(x)}</small></td><td class="n">${rp}</td><td class="n"><b>${a ? ra : '–'}</b></td>
+        <td class="n"${df != null && df < 0 ? ' style="color:var(--bad)"' : ''}>${df == null ? '' : (df > 0 ? '+' : '') + df}</td><td class="n">${a && rp ? pct(ra / rp) : '–'}</td>
+        ${all ? `<td class="n">${a ? a.sn : '–'}<small class="muted"> / ${p.staf}</small></td><td class="n">${a ? a.pn : '–'}<small class="muted"> / ${p.pek}</small></td>` : ''}<td class="n">${a ? mpLk(a) : ''}</td><td><small class="muted">${a ? esc(a.by) : x <= tgl() ? '<span style="color:var(--warn)">belum dilaporkan</span>' : ''}</small></td></tr>`; }).join('')}
+  </table></div><p class="muted" style="font-size:12px">Aktual = orang hadir (jam normal, staf + pekerja); lembur = orang yang lembur dari jumlah itu. Aktual staf / pekerja mengikuti kolom staff / pekerja di laporan harian. Rencana MP-Master: blok Site Management (Staft CKD, Supporting) = staf, CSA & MEP = pekerja; angka mingguan berlaku untuk tiap hari di minggu itu. Ketuk baris untuk melihat rincian tanggal tsb.</p></div>
   <div class="card"><h3>Rekap mingguan (rata-rata harian)</h3><div class="scroll"><table class="tbl">
-    <tr><th>Minggu</th><th class="n">Rencana</th><th class="n">Aktual rata-rata</th><th class="n">%</th><th class="n">Staf a/r</th><th class="n">Pekerja a/r</th><th class="n">Hari dilaporkan</th></tr>
-    ${weeks.map(x => { const r = mpWeek(x.w); return `<tr${x.w === cw ? ' style="background:var(--warn-bg)"' : ''}><td>W${x.w}<br><small class="muted">${esc(x.label)}</small></td><td class="n">${r.plan}</td><td class="n"><b>${r.akt ?? '–'}</b></td><td class="n">${pct(r.akt != null && r.plan ? r.akt / r.plan : null)}</td>
-      <td class="n">${r.sn ?? '–'}<small class="muted"> / ${r.staf}</small></td><td class="n">${r.pn ?? '–'}<small class="muted"> / ${r.pek}</small></td><td class="n">${r.hari}</td></tr>`; }).reverse().join('')}
+    <tr><th>Minggu</th><th class="n">Rencana</th><th class="n">Aktual rata-rata</th><th class="n">%</th>${all ? `<th class="n">${mpTag('s')} a/r</th><th class="n">${mpTag('p')} a/r</th>` : ''}<th class="n">Hari dilaporkan</th></tr>
+    ${weeks.map(x => { const r = mpWeek(x.w), rp = mpPk({ staf: r.staf, pek: r.pek, all: r.plan }), ra = r.hari ? mpAk({ sn: r.sn, pn: r.pn, normal: r.akt }) : null; return `<tr${x.w === cw ? ' style="background:var(--warn-bg)"' : ''}><td>W${x.w}<br><small class="muted">${esc(x.label)}</small></td><td class="n">${rp}</td><td class="n"><b>${ra ?? '–'}</b></td><td class="n">${pct(ra != null && rp ? ra / rp : null)}</td>
+      ${all ? `<td class="n">${r.sn ?? '–'}<small class="muted"> / ${r.staf}</small></td><td class="n">${r.pn ?? '–'}<small class="muted"> / ${r.pek}</small></td>` : ''}<td class="n">${r.hari}</td></tr>`; }).reverse().join('')}
   </table></div></div>`;
 }
 function mpChart(hariL) {
   if (!hariL.length) return '<p class="muted">Tidak ada tanggal.</p>';
   const W = 640, H = 220, L = 34, R = 10, T = 12, B = 26, n = hariL.length;
-  const data = hariL.map(x => ({ d: x, plan: mpPlanD(x).all, akt: mpAktD(x)?.normal ?? null }));
+  const data = hariL.map(x => { const a = mpAktD(x); return { d: x, plan: mpPk(mpPlanD(x)), akt: mpAk(a), s: a && UI.mpK !== 'p' ? a.sn : 0, p: a && UI.mpK !== 's' ? a.pn : 0 }; });
   const max = Math.max(...data.map(x => Math.max(x.plan, x.akt || 0)), 10), bw = (W - L - R) / n;
   const y = v => T + (H - T - B) * (1 - v / max), now = tgl();
   let g = '';
   for (const v of [0, .25, .5, .75, 1]) g += `<line x1="${L}" x2="${W - R}" y1="${y(max * v)}" y2="${y(max * v)}" stroke="var(--grid)"/><text x="${L - 5}" y="${y(max * v) + 4}" text-anchor="end">${Math.round(max * v)}</text>`;
   data.forEach((x, i) => {
     const x0 = L + bw * i, cx = x0 + bw / 2;
-    if (x.akt != null) g += `<rect x="${x0 + bw * .15}" y="${y(x.akt)}" width="${bw * .7}" height="${H - B - y(x.akt)}" fill="var(--${x.akt >= x.plan ? 'ok' : 'bad'})" opacity="${x.d === now ? .95 : .7}"><title>${fmt(x.d)}: aktual ${x.akt} / rencana ${x.plan}</title></rect>`;
+    if (x.akt != null) g += `<g opacity="${x.d === now ? 1 : .85}"><title>${fmt(x.d)}: aktual ${x.akt} / rencana ${x.plan}${UI.mpK ? '' : ` · staf ${x.s} · pekerja ${x.p}`}</title><rect x="${x0 + bw * .15}" y="${y(x.s)}" width="${bw * .7}" height="${H - B - y(x.s)}" fill="var(--mp-s)"/><rect x="${x0 + bw * .15}" y="${y(x.s + x.p)}" width="${bw * .7}" height="${y(x.s) - y(x.s + x.p)}" fill="var(--mp-p)"/></g>`;
     if (x.d.endsWith('-01') || i === 0 || new Date(x.d + 'T00:00:00').getDay() === 1) g += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${x.d.slice(8)}/${+x.d.slice(5, 7)}</text>`;
   });
   g += `<polyline points="${data.map((x, i) => `${L + bw * i},${y(x.plan)} ${L + bw * (i + 1)},${y(x.plan)}`).join(' ')}" stroke="var(--plan)" stroke-width="2.5" fill="none"/>`;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Manpower harian rencana vs aktual">${g}</svg>
-    <div class="legend"><span><i style="background:var(--plan)"></i>Rencana harian (MP-Master)</span><span><i style="background:var(--ok)"></i>Aktual ≥ rencana</span><span><i style="background:var(--bad)"></i>Aktual &lt; rencana</span></div>`;
+    <div class="legend"><span><i style="background:var(--plan)"></i>Rencana harian (MP-Master)</span>${UI.mpK === 'p' ? '' : '<span><i style="background:var(--mp-s)"></i>Aktual staf</span>'}${UI.mpK === 's' ? '' : '<span><i style="background:var(--mp-p)"></i>Aktual pekerja</span>'}</div>`;
 }
 
 const DOK_FD = { '': 'Semua', open: 'Belum approve', Info: 'For info', lewat3: 'Submit > 3 hari', cw: 'Awaiting feedback (CW)', own: 'Awaiting owner', lewat: 'Lewat target', Draft: 'Draft', Submitted: 'Submitted', Revisi: 'Revisi / Not Approved', Rejected: 'Rejected', Approved: 'Approved' };
@@ -2332,6 +2345,7 @@ document.addEventListener('click', e => {
     case 'drv-set': drvSet(); break;
     case 'll-set': llSet(); break;
     case 'mp-set': mpSet(); break;
+    case 'mp-k': UI.mpK = el.dataset.v; render(); break;
     case 'mp-load': mpLoad(true); break;
     case 'mp-go': UI.mpTgl = el.dataset.v; render(); scrollTo({ top: 0, behavior: 'smooth' }); break;
     case 'll-load': llLoad(true); break;

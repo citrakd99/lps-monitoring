@@ -373,3 +373,8 @@ html.ro button:disabled[data-act] { opacity: 1; cursor: default; }
 .k-wk small { font-weight: normal; font-size: 12px; margin-left: 6px; }
 /* baris sumber data + pencetak di setiap halaman cetak */
 @media print { #print .pr-src { font-size: 8.5pt; color: #444; margin: 4px 0 0; padding-top: 3px; border-top: 1px dotted #999; } }
+/* manpower: penanda staf / pekerja */
+:root { --mp-s: #3a7fc1; --mp-p: #d9822b; }
+.chip.mpk-s { background: var(--mp-s); color: #fff; } .chip.mpk-p { background: var(--mp-p); color: #1c1204; }
+.kpi.mpk-s, .mp-box.mpk-s { border-left: 4px solid var(--mp-s); } .kpi.mpk-p, .mp-box.mpk-p { border-left: 4px solid var(--mp-p); }
+.mp-box { padding: 4px 0 4px 10px; margin-top: 8px; } .mp-h { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
