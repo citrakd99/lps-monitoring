@@ -1815,12 +1815,13 @@ function mpChart(hariL) {
   for (const v of [0, .25, .5, .75, 1]) g += `<line x1="${L}" x2="${W - R}" y1="${y(max * v)}" y2="${y(max * v)}" stroke="var(--grid)"/><text x="${L - 5}" y="${y(max * v) + 4}" text-anchor="end">${Math.round(max * v)}</text>`;
   data.forEach((x, i) => {
     const x0 = L + bw * i, cx = x0 + bw / 2;
-    if (x.akt != null) g += `<g opacity="${x.d === now ? 1 : .85}"><title>${fmt(x.d)}: aktual ${x.akt} / rencana ${x.plan}${UI.mpK ? '' : ` · staf ${x.s} · pekerja ${x.p}`}</title><rect x="${x0 + bw * .15}" y="${y(x.s)}" width="${bw * .7}" height="${H - B - y(x.s)}" fill="var(--mp-s)"/><rect x="${x0 + bw * .15}" y="${y(x.s + x.p)}" width="${bw * .7}" height="${y(x.s) - y(x.s + x.p)}" fill="var(--mp-p)"/></g>`;
+    if (x.akt != null) { const wr = `var(--${x.akt >= x.plan ? 'ok' : 'bad'})`, bx = (v0, v1, o) => v1 > v0 ? `<rect x="${x0 + bw * .15}" y="${y(v1)}" width="${bw * .7}" height="${y(v0) - y(v1)}" fill="${wr}" fill-opacity="${o}" stroke="none"/>` : '';
+      g += `<g><title>${fmt(x.d)}: aktual ${x.akt} / rencana ${x.plan}${UI.mpK ? '' : ` · staf ${x.s} · pekerja ${x.p}`}</title>${UI.mpK ? bx(0, x.akt, .9) : bx(0, x.s, 1) + bx(x.s, x.s + x.p, .6)}</g>`; }
     if (x.d.endsWith('-01') || i === 0 || new Date(x.d + 'T00:00:00').getDay() === 1) g += `<text x="${cx}" y="${H - 8}" text-anchor="middle">${x.d.slice(8)}/${+x.d.slice(5, 7)}</text>`;
   });
   g += `<polyline points="${data.map((x, i) => `${L + bw * i},${y(x.plan)} ${L + bw * (i + 1)},${y(x.plan)}`).join(' ')}" stroke="var(--plan)" stroke-width="2.5" fill="none"/>`;
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Manpower harian rencana vs aktual">${g}</svg>
-    <div class="legend"><span><i style="background:var(--plan)"></i>Rencana harian (MP-Master)</span>${UI.mpK === 'p' ? '' : '<span><i style="background:var(--mp-s)"></i>Aktual staf</span>'}${UI.mpK === 's' ? '' : '<span><i style="background:var(--mp-p)"></i>Aktual pekerja</span>'}</div>`;
+    <div class="legend"><span><i style="background:var(--plan)"></i>Rencana harian (MP-Master)</span><span><i style="background:var(--ok)"></i>Aktual ≥ rencana</span><span><i style="background:var(--bad)"></i>Aktual &lt; rencana</span>${UI.mpK ? '' : '<span class="muted">Batang: bagian gelap (bawah) = staf, bagian terang (atas) = pekerja</span>'}</div>`;
 }
 
 const DOK_FD = { '': 'Semua', open: 'Belum approve', Info: 'For info', lewat3: 'Submit > 3 hari', cw: 'Awaiting feedback (CW)', own: 'Awaiting owner', lewat: 'Lewat target', Draft: 'Draft', Submitted: 'Submitted', Revisi: 'Revisi / Not Approved', Rejected: 'Rejected', Approved: 'Approved' };
