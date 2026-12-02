@@ -20,7 +20,7 @@ function lsKunci(baru, akhir) {
 }
 const KEY = RO ? lsKunci('lps-spv', 'spv') : lsKunci('lps-v1', 'v1');
 // aksi yang boleh di mode SPV: navigasi, filter, detail, sinkron (tarik)
-const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'mp-k', 'mp-go', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
+const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'fbar', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'mp-k', 'mp-go', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
   'goto-dok', 'fprio', 'day', 'goto-ready', 'goto-komit', 'tl-goto', 'hmode', 'h-tab', 'log-goto', 'log-all', 'log-buka', 'kw', 'rantai', 'r-tgl', 'r-all']);
 const RO_TAMPIL = new Set(['kst', 'sepakat', 'waste']); // tombol status: tetap terlihat (menunjukkan status) tapi nonaktif
 function roLock(root) {
@@ -66,7 +66,7 @@ const opt = (v, cur, label) => `<option value="${esc(v)}"${String(v) === String(
 const pct = (x, d = 0) => x == null || isNaN(x) ? '–' : (x * 100).toFixed(d) + '%';
 
 let D = null;
-const UI = { hTab: '', lgFrom: null, lgTo: null, lgPeny: '', lgDis: '', lgPic: '', lgQ: '', lgAll: false, lgWaste: '', wBuka: {}, wPilih: false, rBuka: {}, jdBuka: {}, view: 'dash', week: '', jSearch: '', jDis: '', jLook: '2', jFrom: null, harianTgl: null, focus: null, fPrio: '', sd: 'mp', mpTgl: null, mpAll: false, dokF: 'open', dokScope: '', dokJenis: '', dokSub: '', dokQ: '', dokTutup: [], llF: '', llDis: '', llQ: '', kTo: '', mpK: '' };
+const UI = { hTab: '', lgFrom: null, lgTo: null, lgPeny: '', lgDis: '', lgPic: '', lgQ: '', lgAll: false, lgWaste: '', wBuka: {}, wPilih: false, rBuka: {}, jdBuka: {}, view: 'dash', week: '', jSearch: '', jDis: '', jLook: '2', jFrom: null, harianTgl: null, focus: null, fPrio: '', sd: 'mp', mpTgl: null, mpAll: false, dokF: 'open', dokScope: '', dokJenis: '', dokSub: '', dokQ: '', dokTutup: [], llF: '', llDis: '', llQ: '', kTo: '', mpK: '', fBar: '' };
 
 /* ---------- tanggal ---------- */
 const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -271,6 +271,10 @@ function rootOf(t, seen = {}) {
 function rantai(t) { const pp = ppOf(t), M = ppTasks(pp); return { pp, M, idx: M.indexOf(t), total: ppAt(pp), root: pp }; }
 // warna bar / chip paket: closed (paket 100%) biru · late merah · on track hijau
 const pBar = t => ppAt(ppOf(t)) >= 100 ? 'closed' : stP(t) === 'LATE / DELAY' || (t.selesai && tgl() > t.selesai && (prog(t.kode) || 0) < 100) ? 'late' : 'ok';
+// filter status progress (Komitmen & Make Ready): berjalan = late + on track (paket belum 100%)
+const FBAR = { '': ['Semua status', () => true], jalan: ['Berjalan (late + on track)', t => pBar(t) !== 'closed'], late: ['Late', t => pBar(t) === 'late'], ok: ['On track', t => pBar(t) === 'ok'], closed: ['Closed', t => pBar(t) === 'closed'] };
+const barOK = t => (FBAR[UI.fBar] || FBAR[''])[1](t);
+const barF = ts => `<div class="prio-f fbar" role="group" aria-label="Filter status progress">${Object.entries(FBAR).map(([k, [l, f]]) => `<button type="button" data-act="fbar" data-v="${k}" class="${UI.fBar === k ? 'on' : ''}${k ? ' fb-' + k : ''}">${l} <b>${ts.filter(f).length}</b></button>`).join('')}</div>`;
 // chip progres: capaian minggu ini + progress kumulatif paket terhadap target akhir minggu
 function progChips(t) {
   const p = prog(t.kode) || 0, z = ppAt(ppOf(t)), g = tTgt(t), b = pBar(t);
@@ -901,7 +905,7 @@ function lanjutkan(t) {
   return n;
 }
 function vKomit() {
-  const rg = kRange(), ts = D.tasks.filter(inWR(UI.week, UI.kTo)).filter(prioOK).sort((a, b) => (rg ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.minggu - b.minggu || a.kode.localeCompare(b.kode));
+  const rg = kRange(), ts0 = D.tasks.filter(inWR(UI.week, UI.kTo)).filter(prioOK), ts = ts0.filter(barOK).sort((a, b) => (rg ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.minggu - b.minggu || a.kode.localeCompare(b.kode));
   let gap = TL().length ? tlGapCard(tlWeek()) : '';
   if (!TL().length && UI.week !== '') {
     const w = weekObj(UI.week);
@@ -923,6 +927,7 @@ function vKomit() {
     <select data-ui="kTo" aria-label="Sampai minggu">${opt('', rg ? UI.kTo : '', '— pilih —')}${D.meta.weeks.filter(x => UI.week === '' || x.w > +UI.week).map(x => opt(x.w, UI.kTo, `W${x.w} · ${x.label}`)).join('')}</select>
     ${rg ? '<button type="button" class="btn sm" data-act="kw" data-v="' + UI.week + '">Hanya 1 minggu</button>' : ''}</div>` : ''}
   ${prioBar()}
+  ${barF(ts0)}
   ${rg ? (() => { const ws = D.meta.weeks.filter(x => x.w >= +UI.week && x.w <= +UI.kTo);
     return `<div class="card" style="padding:10px 12px"><b>Ringkasan W${UI.week}–W${UI.kTo}</b><div class="scroll"><table class="tbl"><tr><th>Minggu</th><th class="n">Task</th><th class="n">Disepakati</th><th class="n">Selesai 100%</th><th class="n">PPC</th></tr>
       ${ws.map(x => { const T = D.tasks.filter(t => +t.minggu === x.w && prioOK(t)), S = T.filter(t => t.disepakati === 'Ya'), F = S.filter(t => (prog(t.kode) || 0) >= 100), P = ppcWeek(x.w);
@@ -1032,6 +1037,7 @@ function vReady() {
   const d = tgl();
   return `
   ${vh('Make Ready · cek kendala', 'ready')}
+  ${barF(ts.filter(prioOK))}
   ${prioBar()}
   <div class="grid kpis">
     ${KK.map(k => `<div class="kpi ${cnt(k) ? 'warn' : ''}"><b>${cnt(k)}</b><span>Pending ${KAT[k]}</span></div>`).join('')}
@@ -1040,7 +1046,7 @@ function vReady() {
   </div>
   <div class="bar"><span class="muted" style="font-size:13px;flex:1">Task READY otomatis diringkas – ketuk judul untuk membuka.</span>
     <button class="btn sm" data-act="r-all" data-v="1">Buka semua</button><button class="btn sm" data-act="r-all" data-v="0">Ringkas semua</button></div>
-  ${ts.filter(prioOK).sort((a, b) => byPrio(a, b) || (stK(a) === 'PENDING' ? 0 : 1) - (stK(b) === 'PENDING' ? 0 : 1) || a.kode.localeCompare(b.kode)).map(t => {
+  ${ts.filter(prioOK).filter(barOK).sort((a, b) => byPrio(a, b) || (stK(a) === 'PENDING' ? 0 : 1) - (stK(b) === 'PENDING' ? 0 : 1) || a.kode.localeCompare(b.kode)).map(t => {
     const p = prog(t.kode), sp = stP(t), buka = rBuka(t);
     const kr = KK.filter(k => t.k[k].st !== 'OK'), kSum = !kr.length ? 'Kendala: semua OK' : KK.map(k => t.k[k].st === 'OK' ? '' : `${KAT[k]} ${t.k[k].st === 'Cek' ? 'belum dicek' : 'pending'}`).filter(Boolean).join(' · ');
     const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar st-${pBar(t)}" style="flex:1;min-width:120px" title="Progress paket terkini ${pc(ppAt(ppOf(t)))} · garis = target akhir W${t.minggu}"><i style="width:${Math.min(ppAt(ppOf(t)), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && ppAt(ppOf(t)) < 100 ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
@@ -2473,6 +2479,7 @@ document.addEventListener('click', e => {
     case 'dok-st': dokStatus(D.dokumen.find(x => x.id === el.dataset.id), el.dataset.v); break;
     case 'dok-kendala': dokKendala(task); break;
     case 'goto-dok': UI.sd = 'dok'; UI.dokF = ''; UI.focus = 'd-' + el.dataset.id; if (UI.view === 'sd') render(); dokInfo(el.dataset.id); break;
+    case 'fbar': UI.fBar = el.dataset.v; render(); break;
     case 'fprio': UI.fPrio = el.dataset.v; if (el.tagName === 'A') break; render(); break; // <a> → hashchange render
     case 'pdf': {
       const r = el.dataset.r;
