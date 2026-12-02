@@ -297,6 +297,12 @@ function pohon(ts, kartu, hdr) {
 // keterangan asal task di kartu (berguna saat hanya 1 minggu yang tampil)
 const asalTask = t => { const P = ppTasks(ppOf(t)), i = P.indexOf(t), a = i > 0 ? P[i - 1] : null;
   return a ? `<div class="muted" style="font-size:12px;margin-top:6px">↰ lanjutan dari W${a.minggu} <a href="#" data-act="rantai" data-kode="${esc(t.kode)}">${esc(a.kode)}</a> · paket saat itu ${pc(tAkhir(a))}</div>` : ''; };
+/* sorotan task PENDING (kendala belum beres / belum dicek): oranye; ada kendala lewat target: merah */
+const pendKls = t => { if (t.disepakati !== 'Ya' || stK(t) !== 'PENDING') return '';
+  return KK.some(k => t.k[k].st === 'Pending' && t.k[k].target && t.k[k].target < tgl()) ? ' pend lewat' : ' pend'; };
+const pendTag = t => { const c = pendKls(t); if (!c) return '';
+  const n = KK.filter(k => t.k[k].st === 'Pending').length, b = belumCek(t).length;
+  return `<div class="pend-tag">⚠ PENDING · ${[n && n + ' kendala belum beres', b && b + ' belum dicek', c.includes('lewat') && 'ada yang lewat target'].filter(Boolean).join(' · ')}</div>`; };
 // chip progres: capaian minggu ini + progress kumulatif paket terhadap target akhir minggu
 function progChips(t) {
   const p = prog(t.kode) || 0, z = ppAt(ppOf(t)), g = tTgt(t), b = pBar(t);
@@ -961,7 +967,7 @@ function vKomit() {
   <p class="muted" style="margin-top:-6px">${n} task · ${ya} disepakati${n ? ' (' + pct(ya / n) + ')' : ''}. Pilih <b>Ya</b> saat rapat mingguan untuk task yang sanggup dikerjakan.</p>
   ${gap}
   ${pohon(ts, t => `
-    <div class="item" id="k-${esc(t.kode)}">
+    <div class="item${pendKls(t)}" id="k-${esc(t.kode)}">${pendTag(t)}
       <div class="hd"><div><span class="code">${esc(t.kode)}</span> <span class="ttl">${esc(t.uraian || '(tanpa uraian)')}</span>
         <div class="sub">${esc(t.pekerjaan)}</div></div>
         <div class="chips">${prioChips(t)}<span class="chip">W${t.minggu}</span><span class="chip">${esc(t.disiplin)}</span></div></div>
@@ -1072,7 +1078,7 @@ function vReady() {
     const p = prog(t.kode), sp = stP(t), buka = rBuka(t);
     const kr = KK.filter(k => t.k[k].st !== 'OK'), kSum = !kr.length ? 'Kendala: semua OK' : KK.map(k => t.k[k].st === 'OK' ? '' : `${KAT[k]} ${t.k[k].st === 'Cek' ? 'belum dicek' : 'pending'}`).filter(Boolean).join(' · ');
     const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar st-${pBar(t)}" style="flex:1;min-width:120px" title="Progress paket terkini ${pc(ppAt(ppOf(t)))} · garis = target akhir W${t.minggu}"><i style="width:${Math.min(ppAt(ppOf(t)), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && ppAt(ppOf(t)) < 100 ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
-    return `<div class="item${buka ? '' : ' tutup'}" id="r-${esc(t.kode)}">
+    return `<div class="item${buka ? '' : ' tutup'}${pendKls(t)}" id="r-${esc(t.kode)}">${pendTag(t)}
       <div class="hd lipat" data-act="r-tgl" data-kode="${esc(t.kode)}" role="button" aria-expanded="${buka}"><div><span class="lp">${buka ? '▾' : '▸'}</span> <span class="code">${esc(t.kode)}</span> <span class="ttl">${esc(t.uraian)}</span>
         <div class="sub">${esc(t.pekerjaan)}${buka ? '' : ` · W${t.minggu} · PIC ${esc(t.pic || '–')}`}</div></div>
         <div class="chips">${prioChips(t)}${stChip(stK(t))}${stChip(sp)}</div></div>
@@ -2163,15 +2169,16 @@ function urutPaket(ts) {
   G.sort((a, b) => ts.indexOf(a[0]) - ts.indexOf(b[0]));
   return G.flatMap(M => M.map((t, i) => ({ t, lama: i > 0, n: M.length })));
 }
-const kodeCell = ({ t, lama, n }) => lama ? `↳ ${t.kode}\nW${t.minggu} · sebelumnya` : `${t.kode}\nW${t.minggu}${n > 1 ? ` · paket ${n} mgg` : ''}`;
+const kodeCell = ({ t, lama, n }) => (lama ? `↳ ${t.kode}\nW${t.minggu} · sebelumnya` : `${t.kode}\nW${t.minggu}${n > 1 ? ` · paket ${n} mgg` : ''}`)
+  + (pendKls(t) ? `\n⚠ PENDING${pendKls(t).includes('lewat') ? ' · lewat target' : ''}` : '');
 const REPORTS = {
   komit: { title: 'Komitmen Mingguan', week: true,
     head: ['Kode', 'Prioritas · koordinasi', 'Pekerjaan', 'Uraian', 'Lokasi / Area', 'Rencana', 'Disepakati', 'Progress', 'Alasan / catatan rapat'],
     rows: o => urutPaket(D.tasks.filter(inWR(o.week, o.week2)).filter(prioOK).filter(fbarOK(o.fbar)).sort((a, b) => (rangeOn(o.week, o.week2) || o.week === '' ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.kode.localeCompare(b.kode))).map(r => { const t = r.t; return { pic: picOf(t.pic),
-      cells: [kodeCell(r), prioTxt(t), t.pekerjaan, t.uraian, [t.lokasi, t.area].filter(Boolean).join(' · '), rentang(t), t.disepakati || '–', progTxt(t), t.alasan] }; }) },
+      cls: pendKls(t).trim(), cells: [kodeCell(r), prioTxt(t), t.pekerjaan, t.uraian, [t.lokasi, t.area].filter(Boolean).join(' · '), rentang(t), t.disepakati || '–', progTxt(t), t.alasan] }; }) },
   ready: { title: 'Make Ready – Cek Kendala', week: true,
     head: ['Kode', 'Prioritas · koordinasi', 'Uraian', 'Lokasi', 'Rencana', 'Status kendala', 'Kendala pending (issue · PIC · target)', 'Progress'],
-    rows: o => urutPaket(D.tasks.filter(t => t.disepakati === 'Ya' && inWR(o.week, o.week2)(t) && prioOK(t) && fbarOK(o.fbar)(t)).sort((a, b) => (rangeOn(o.week, o.week2) || o.week === '' ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.kode.localeCompare(b.kode))).map(r => { const t = r.t; return { pic: picOf(t.pic),
+    rows: o => urutPaket(D.tasks.filter(t => t.disepakati === 'Ya' && inWR(o.week, o.week2)(t) && prioOK(t) && fbarOK(o.fbar)(t)).sort((a, b) => (rangeOn(o.week, o.week2) || o.week === '' ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.kode.localeCompare(b.kode))).map(r => { const t = r.t; return { pic: picOf(t.pic), cls: pendKls(t).trim(),
       cells: [kodeCell(r), prioTxt(t), t.uraian, t.lokasi, rentang(t), stK(t),
         [...KK.filter(k => t.k[k].st === 'Pending').map(k => { const c = t.k[k]; return `${KAT[k]}: ${c.issue || '?'}${c.detail ? ' – ' + c.detail : ''} · ${c.pic || 'PIC?'} · ${fmt(c.target)}`; }),
           ...(belumCek(t).length ? ['Belum dicek: ' + belumCek(t).map(k => KAT[k]).join(', ')] : [])].join('\n') || 'Semua OK',
@@ -2183,7 +2190,7 @@ const REPORTS = {
         progTxt(t), x.penyebab, x.catatan] }; }) },
   issue: { title: 'Follow Up Issue / Kendala', week: true,
     head: ['Kode', 'Task', 'Kategori', 'Issue', 'Detail', 'Target', 'Sisa hari', 'Status'],
-    rows: o => issueList(o.week, o.week2).filter(x => prioOK(x.t) && fbarOK(o.fbar)(x.t)).sort((a, b) => byPrio(a.t, b.t)).map(x => ({ pic: picOf(x.c.pic || x.t.pic),
+    rows: o => issueList(o.week, o.week2).filter(x => prioOK(x.t) && fbarOK(o.fbar)(x.t)).sort((a, b) => byPrio(a.t, b.t)).map(x => ({ pic: picOf(x.c.pic || x.t.pic), cls: x.sisa != null && x.sisa < 0 ? 'pend lewat' : 'pend',
       cells: [x.t.kode + (x.t.prio ? '\n' + x.t.prio.toUpperCase() : ''), [x.t.uraian, x.t.lokasi].filter(Boolean).join(' · '), KAT[x.k], x.c.issue, x.c.detail, fmt(x.c.target), x.sisa ?? '–', x.st] })) },
 };
 function pdfOpts(r) { return { week: UI.week, week2: UI.view === 'komit' && kRange() ? UI.kTo : '', tgl: UI.harianTgl || tgl(), pic: '', fbar: UI.fBar, r }; }
@@ -2203,16 +2210,17 @@ function printReport(r, o) {
   const R = REPORTS[r], rows = R.rows(o).filter(x => x && (!o.pic || x.pic === o.pic));
   if (!rows.length) { toast('Tidak ada data untuk dicetak'); return; }
   const groups = {};
-  rows.forEach(x => (groups[x.pic] ||= []).push(x.cells));
+  rows.forEach(x => (groups[x.pic] ||= []).push(x));
   const wo = o.week === '' ? null : weekObj(o.week);
   const per = (R.date ? fmt(o.tgl) + ` (W${weekOf(o.tgl)})` : perLabel(o.week, o.week2)) + (o.fbar && FBAR[o.fbar] ? ' · ' + FBAR[o.fbar][0] : '');
   const cell = v => esc(v ?? '').replace(/\n/g, '<br>');
+  const tdK = v => v === 'PENDING' ? ' class="pend"' : v === 'READY' ? ' class="rdy"' : '';
   $('#print').innerHTML = Object.keys(groups).sort().map(pic => `<section class="pg">
     <header><div><b>${esc(R.title)}</b><span>${esc(D.meta.project)}</span></div>
       <div class="pr-meta"><span>PIC: <b>${esc(pic)}</b></span><span>${esc(per)}</span><span>${dicetak()}</span></div></header>
     <table><thead><tr><th>No</th>${R.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-      <tbody>${groups[pic].map((c, i) => `<tr><td>${i + 1}</td>${c.map(v => `<td>${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
-    <p class="pr-n">${groups[pic].length} baris${r === 'komit' || r === 'ready' ? ' · Progress = progress kumulatif paket pekerjaan (1 paket = 100%): awal minggu → target akhir minggu · aktual; ↳ = task minggu sebelumnya dari paket yang sama · CLOSED = paket 100% setelah minggunya' : ''}</p>
+      <tbody>${groups[pic].map((x, i) => `<tr${x.cls ? ` class="${x.cls}"` : ''}><td>${i + 1}</td>${x.cells.map(v => `<td${tdK(v)}>${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    <p class="pr-n">${groups[pic].length} baris${(n => n ? ` · <b>${n} PENDING</b> (oranye = kendala belum beres / belum dicek, merah = ada kendala lewat target)` : '')(groups[pic].filter(x => x.cls).length)}${r === 'komit' || r === 'ready' ? ' · Progress = progress kumulatif paket pekerjaan (1 paket = 100%): awal minggu → target akhir minggu · aktual; ↳ = task minggu sebelumnya dari paket yang sama · CLOSED = paket 100% setelah minggunya' : ''}</p>
     <footer><div>Dibuat oleh<br><br><br>( ${esc(PENCETAK || D.sync.user || '..................')} )</div><div>Diterima PIC<br><br><br>( ${esc(pic)} )</div></footer>
   </section>`).join('');
   const judul = document.title;
