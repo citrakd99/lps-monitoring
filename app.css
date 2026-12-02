@@ -386,3 +386,4 @@ svg.chart text.mp-v { font-size: 11px; font-weight: 700; fill: var(--text, curre
 .k-tgt input { width: 5.5em; text-align: right; min-height: 32px; padding: 4px 6px; }
 .bar-h.tgt-bar { position: relative; }
 .bar-h.tgt-bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .7; }
+.bar-h.st-ok > i { background: var(--ok); } .bar-h.st-late > i { background: var(--bad); } .bar-h.st-closed > i { background: var(--info); }
