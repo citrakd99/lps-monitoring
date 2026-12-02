@@ -1325,11 +1325,11 @@ function printLog(o) {
   if (!L.length) { toast('Tidak ada masalah tercatat untuk filter ini'); return; }
   const groups = o.grp === 'pic' ? [...new Set(L.map(r => r.t?.pic || '(tanpa PIC)'))].sort().map(p => [p, L.filter(r => (r.t?.pic || '(tanpa PIC)') === p)]) : [['', L]];
   const per = `${fmt(o.from)} – ${fmt(o.to)}`, filt = [o.peny, o.waste && 'Waste ' + WASTE[o.waste][0], o.dis && 'Disiplin ' + o.dis, o.pic && 'PIC ' + o.pic, o.q && `"${o.q}"`].filter(Boolean).join(' · ') || 'Semua masalah';
-  const head = ['No', 'Tanggal', 'Kode', 'Task · lokasi', 'PIC', 'Target hari ini', 'Bobot', 'Actual', '% tercapai', 'Penyebab', 'Waste', 'Jam-orang', 'Detail masalah', 'Tindak lanjut', 'Catatan'];
+  const head = ['No', 'Tanggal', 'Kode', 'Task · lokasi', 'PIC', 'Target hari ini', 'Target kum.', 'Aktual kum. (naik)', '% tercapai', 'Penyebab', 'Waste', 'Jam-orang', 'Detail masalah', 'Tindak lanjut', 'Catatan'];
   const S = logStat(o);
   const rows = rs => { let d = null; return rs.map(({ x, t }, i) => { const sh = x.tgl !== d ? `<tr class="sb"><td colspan="${head.length}">${fmt(x.tgl)} · W${weekOf(x.tgl)}</td></tr>` : ''; d = x.tgl; const b = x.capaian == null;
     return sh + `<tr><td>${i + 1}</td><td>${fmt(x.tgl)}</td><td>${esc(x.kode)}</td><td>${esc([t?.uraian, t?.lokasi].filter(Boolean).join(' · '))}</td><td>${esc(t?.pic || '')}</td><td>${esc(x.target)}</td>
-      <td>${pc(x.bobot)}</td><td>${b ? '' : pc(aktual(x))}</td><td class="u${b || tercapai(x) === 'Ya' ? '' : ' bad'}">${b ? 'belum lapor' : pc(x.capaian)}</td><td>${esc(x.penyebab || '')}</td><td>${esc(wasteL(x).map(k => WASTE[k][0]).join(', '))}</td><td>${isWaste(x) && jamOrang(x) != null ? r1(jamOrang(x)) : ''}</td><td class="rm">${esc(x.masalah || '')}</td><td class="rm">${esc(x.tindakan || '')}</td><td class="rm">${esc(x.catatan || '')}</td></tr>`; }).join(''); };
+      <td>${pc(x.tk)}</td><td>${b ? '' : `${pc(x.ak)} (${aktual(x) >= 0 ? '+' : ''}${pc(aktual(x))})`}</td><td class="u${b || tercapai(x) === 'Ya' ? '' : ' bad'}">${b ? 'belum lapor' : pc(x.capaian)}</td><td>${esc(x.penyebab || '')}</td><td>${esc(wasteL(x).map(k => WASTE[k][0]).join(', '))}</td><td>${isWaste(x) && jamOrang(x) != null ? r1(jamOrang(x)) : ''}</td><td class="rm">${esc(x.masalah || '')}</td><td class="rm">${esc(x.tindakan || '')}</td><td class="rm">${esc(x.catatan || '')}</td></tr>`; }).join(''); };
   const ringkas = rs => { const par = pareto(rs), tot = par.reduce((s, x) => s + x[1], 0), wp = wastePar(rs);
     return `${rs.filter(r => tercapai(r.x) === 'Tidak').length} janji tidak tercapai${wp.length ? ' · TIMWOODS: ' + wp.map(([k, a]) => `${esc(WASTE[k][0])} ${a.n}×${a.jo ? ' / ' + r1(a.jo) + ' jam-orang' : ''}`).join(', ') : ''}${rs.some(r => r.x.capaian == null) ? ` · ${rs.filter(r => r.x.capaian == null).length} belum dilaporkan` : ''}${par.length ? ' · Penyebab: ' + par.map(([k, v]) => `${esc(k)} ${v} (${pct(v / tot)})`).join(', ') : ''}`; };
   $('#print').innerHTML = groups.map(([g, rs]) => `<section class="pg dok lg">
@@ -2154,18 +2154,28 @@ const progTxt = t => { if (!t) return ''; const p = prog(t.kode), a = t.bl && tl
     t.disepakati === 'Ya' && stP(t) ? stP(t) : '', a ? `Timeline ${fmt(a.mulai)} – ${fmt(a.selesai)}${sl > 0 ? ` (+${sl} hr)` : ''}` : ''].filter(Boolean).join('\n'); };
 const rentang = t => t.mulai || t.selesai ? `${fmt(t.mulai)} – ${fmt(t.selesai)}` : '–';
 /* Tiap laporan: judul, kolom, dan baris {pic, cells}. Make Ready / Komitmen / Harian = PIC task; Issue = PIC kendala. */
+/* Laporan mengikuti tampilan: filter status progress (o.fbar) & susunan pohon paket (task terbaru dulu,
+   task minggu sebelumnya tepat di bawahnya dengan tanda ↳). */
+const fbarOK = k => t => (FBAR[k || ''] || FBAR[''])[1](t);
+function urutPaket(ts) {
+  const g = new Map(); ts.forEach(t => { const k = ppOf(t); if (!g.has(k)) g.set(k, []); g.get(k).push(t); });
+  const G = [...g.values()].map(M => [...M].sort((a, b) => b.minggu - a.minggu || b.kode.localeCompare(a.kode)));
+  G.sort((a, b) => ts.indexOf(a[0]) - ts.indexOf(b[0]));
+  return G.flatMap(M => M.map((t, i) => ({ t, lama: i > 0, n: M.length })));
+}
+const kodeCell = ({ t, lama, n }) => lama ? `↳ ${t.kode}\nW${t.minggu} · sebelumnya` : `${t.kode}\nW${t.minggu}${n > 1 ? ` · paket ${n} mgg` : ''}`;
 const REPORTS = {
   komit: { title: 'Komitmen Mingguan', week: true,
     head: ['Kode', 'Prioritas · koordinasi', 'Pekerjaan', 'Uraian', 'Lokasi / Area', 'Rencana', 'Disepakati', 'Progress', 'Alasan / catatan rapat'],
-    rows: o => D.tasks.filter(inWR(o.week, o.week2)).filter(prioOK).sort((a, b) => (rangeOn(o.week, o.week2) || o.week === '' ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.kode.localeCompare(b.kode)).map(t => ({ pic: picOf(t.pic),
-      cells: [t.kode + (o.week === '' || rangeOn(o.week, o.week2) ? '\nW' + t.minggu : ''), prioTxt(t), t.pekerjaan, t.uraian, [t.lokasi, t.area].filter(Boolean).join(' · '), rentang(t), t.disepakati || '–', progTxt(t), t.alasan] })) },
+    rows: o => urutPaket(D.tasks.filter(inWR(o.week, o.week2)).filter(prioOK).filter(fbarOK(o.fbar)).sort((a, b) => (rangeOn(o.week, o.week2) || o.week === '' ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.kode.localeCompare(b.kode))).map(r => { const t = r.t; return { pic: picOf(t.pic),
+      cells: [kodeCell(r), prioTxt(t), t.pekerjaan, t.uraian, [t.lokasi, t.area].filter(Boolean).join(' · '), rentang(t), t.disepakati || '–', progTxt(t), t.alasan] }; }) },
   ready: { title: 'Make Ready – Cek Kendala', week: true,
     head: ['Kode', 'Prioritas · koordinasi', 'Uraian', 'Lokasi', 'Rencana', 'Status kendala', 'Kendala pending (issue · PIC · target)', 'Progress'],
-    rows: o => D.tasks.filter(t => t.disepakati === 'Ya' && inWR(o.week, o.week2)(t) && prioOK(t)).sort((a, b) => (rangeOn(o.week, o.week2) || o.week === '' ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.kode.localeCompare(b.kode)).map(t => ({ pic: picOf(t.pic),
-      cells: [t.kode + (o.week === '' || rangeOn(o.week, o.week2) ? '\nW' + t.minggu : ''), prioTxt(t), t.uraian, t.lokasi, rentang(t), stK(t),
+    rows: o => urutPaket(D.tasks.filter(t => t.disepakati === 'Ya' && inWR(o.week, o.week2)(t) && prioOK(t) && fbarOK(o.fbar)(t)).sort((a, b) => (rangeOn(o.week, o.week2) || o.week === '' ? a.minggu - b.minggu : 0) || byPrio(a, b) || a.kode.localeCompare(b.kode))).map(r => { const t = r.t; return { pic: picOf(t.pic),
+      cells: [kodeCell(r), prioTxt(t), t.uraian, t.lokasi, rentang(t), stK(t),
         [...KK.filter(k => t.k[k].st === 'Pending').map(k => { const c = t.k[k]; return `${KAT[k]}: ${c.issue || '?'}${c.detail ? ' – ' + c.detail : ''} · ${c.pic || 'PIC?'} · ${fmt(c.target)}`; }),
           ...(belumCek(t).length ? ['Belum dicek: ' + belumCek(t).map(k => KAT[k]).join(', ')] : [])].join('\n') || 'Semua OK',
-        progTxt(t) || '–'] })) },
+        progTxt(t) || '–'] }; }) },
   harian: { title: 'Daily Commitment', date: true,
     head: ['Kode', 'Uraian / lokasi', 'Target hari ini', 'Target kum. paket', 'Aktual kum. paket', 'Naik aktual / target', '% tercapai', 'Tercapai?', 'Progress task', 'Penyebab tidak tercapai', 'Catatan'],
     rows: o => JD().filter(x => x.tgl === o.tgl).map(x => { const t = D.tasks.find(t => t.kode === x.kode); return (!UI.fPrio || prioOK(t)) && { pic: picOf(t?.pic),
@@ -2173,10 +2183,10 @@ const REPORTS = {
         progTxt(t), x.penyebab, x.catatan] }; }) },
   issue: { title: 'Follow Up Issue / Kendala', week: true,
     head: ['Kode', 'Task', 'Kategori', 'Issue', 'Detail', 'Target', 'Sisa hari', 'Status'],
-    rows: o => issueList(o.week, o.week2).filter(x => prioOK(x.t)).sort((a, b) => byPrio(a.t, b.t)).map(x => ({ pic: picOf(x.c.pic || x.t.pic),
+    rows: o => issueList(o.week, o.week2).filter(x => prioOK(x.t) && fbarOK(o.fbar)(x.t)).sort((a, b) => byPrio(a.t, b.t)).map(x => ({ pic: picOf(x.c.pic || x.t.pic),
       cells: [x.t.kode + (x.t.prio ? '\n' + x.t.prio.toUpperCase() : ''), [x.t.uraian, x.t.lokasi].filter(Boolean).join(' · '), KAT[x.k], x.c.issue, x.c.detail, fmt(x.c.target), x.sisa ?? '–', x.st] })) },
 };
-function pdfOpts(r) { return { week: UI.week, week2: UI.view === 'komit' && kRange() ? UI.kTo : '', tgl: UI.harianTgl || tgl(), pic: '' , r }; }
+function pdfOpts(r) { return { week: UI.week, week2: UI.view === 'komit' && kRange() ? UI.kTo : '', tgl: UI.harianTgl || tgl(), pic: '', fbar: UI.fBar, r }; }
 function pdfForm(r) {
   const R = REPORTS[r], o = pdfOpts(r);
   const pics = [...new Set(R.rows(o).filter(Boolean).map(x => x.pic))].sort();
@@ -2184,6 +2194,7 @@ function pdfForm(r) {
   ${R.week ? `<div class="frow"><label class="f">Minggu${''}<select name="week">${opt('', o.week, 'Semua minggu')}${D.meta.weeks.map(x => opt(x.w, o.week, `W${x.w} · ${x.label}`)).join('')}</select></label>
     <label class="f">s/d minggu<select name="week2">${opt('', o.week2, '— hanya minggu itu —')}${D.meta.weeks.map(x => opt(x.w, o.week2, `W${x.w} · ${x.label}`)).join('')}</select></label></div>` : ''}
   ${R.date ? `<label class="f">Tanggal<input type="date" name="tgl" value="${o.tgl}"></label>` : ''}
+  ${R.week ? `<label class="f">Status progress<select name="fbar">${Object.entries(FBAR).map(([k, [l]]) => opt(k, o.fbar, l)).join('')}</select></label>` : ''}
   <label class="f">PIC<select name="pic">${opt('', '', 'Semua PIC – 1 halaman per PIC')}${pics.map(p => opt(p, '')).join('')}</select></label>
   <p class="muted" style="font-size:13px">Daftar PIC mengikuti ${R.date ? 'tanggal' : 'minggu'} yang sedang dibuka. Di jendela cetak pilih <b>Simpan sebagai PDF</b>, lalu kirim ke PIC.${UI.fPrio ? ` Filter prioritas aktif: <b>${esc(FPRIO[UI.fPrio])}</b>.` : ''}${r === 'issue' ? ' Issue dikelompokkan per PIC kendala.' : ''}</p>
   ${fPencetak()}<div class="dlg-act"><button value="cancel" class="btn" formnovalidate>Batal</button><button value="xls" class="btn">Excel</button><button value="save" class="btn pri">Buat PDF</button></div>`;
@@ -2194,14 +2205,14 @@ function printReport(r, o) {
   const groups = {};
   rows.forEach(x => (groups[x.pic] ||= []).push(x.cells));
   const wo = o.week === '' ? null : weekObj(o.week);
-  const per = R.date ? fmt(o.tgl) + ` (W${weekOf(o.tgl)})` : perLabel(o.week, o.week2);
+  const per = (R.date ? fmt(o.tgl) + ` (W${weekOf(o.tgl)})` : perLabel(o.week, o.week2)) + (o.fbar && FBAR[o.fbar] ? ' · ' + FBAR[o.fbar][0] : '');
   const cell = v => esc(v ?? '').replace(/\n/g, '<br>');
   $('#print').innerHTML = Object.keys(groups).sort().map(pic => `<section class="pg">
     <header><div><b>${esc(R.title)}</b><span>${esc(D.meta.project)}</span></div>
       <div class="pr-meta"><span>PIC: <b>${esc(pic)}</b></span><span>${esc(per)}</span><span>${dicetak()}</span></div></header>
     <table><thead><tr><th>No</th>${R.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
       <tbody>${groups[pic].map((c, i) => `<tr><td>${i + 1}</td>${c.map(v => `<td>${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
-    <p class="pr-n">${groups[pic].length} baris</p>
+    <p class="pr-n">${groups[pic].length} baris${r === 'komit' || r === 'ready' ? ' · Progress = progress kumulatif paket pekerjaan (1 paket = 100%): awal minggu → target akhir minggu · aktual; ↳ = task minggu sebelumnya dari paket yang sama · CLOSED = paket 100% setelah minggunya' : ''}</p>
     <footer><div>Dibuat oleh<br><br><br>( ${esc(PENCETAK || D.sync.user || '..................')} )</div><div>Diterima PIC<br><br><br>( ${esc(pic)} )</div></footer>
   </section>`).join('');
   const judul = document.title;
@@ -2506,7 +2517,7 @@ document.addEventListener('click', e => {
     case 'fprio': UI.fPrio = el.dataset.v; if (el.tagName === 'A') break; render(); break; // <a> → hashchange render
     case 'pdf': {
       const r = el.dataset.r;
-      openDlg(pdfForm(r), fd => printReport(r, { week: fd.has('week') ? fd.get('week') : UI.week, week2: fd.get('week2') || '', tgl: fd.get('tgl') || UI.harianTgl || tgl(), pic: fd.get('pic') || '' }));
+      openDlg(pdfForm(r), fd => printReport(r, { week: fd.has('week') ? fd.get('week') : UI.week, week2: fd.get('week2') || '', fbar: fd.get('fbar') || '', tgl: fd.get('tgl') || UI.harianTgl || tgl(), pic: fd.get('pic') || '' }));
       break;
     }
     case 'pdf-dok': openDlg(pdfDokForm(), fd => printDok({ f: fd.get('f') || '', jn: fd.get('jn') || '', sc: fd.get('sc') || '', pic: fd.get('pic') || '', q: String(fd.get('q') || '').trim(), grp: fd.get('grp') })); break;
