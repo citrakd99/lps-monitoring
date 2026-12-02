@@ -387,3 +387,7 @@ svg.chart text.mp-v { font-size: 11px; font-weight: 700; fill: var(--text, curre
 .bar-h.tgt-bar { position: relative; }
 .bar-h.tgt-bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .7; }
 .bar-h.st-ok > i { background: var(--ok); } .bar-h.st-late > i { background: var(--bad); } .bar-h.st-closed > i { background: var(--info); }
+/* filter status progress: titik warna sama dengan bar */
+.fbar button[class*="fb-"]::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.fbar .fb-late::before { background: var(--bad); } .fbar .fb-ok::before { background: var(--ok); } .fbar .fb-closed::before { background: var(--info); }
+.fbar .fb-jalan::before { background: linear-gradient(90deg, var(--bad) 50%, var(--ok) 50%); }
