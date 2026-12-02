@@ -20,7 +20,7 @@ function lsKunci(baru, akhir) {
 }
 const KEY = RO ? lsKunci('lps-spv', 'spv') : lsKunci('lps-v1', 'v1');
 // aksi yang boleh di mode SPV: navigasi, filter, detail, sinkron (tarik)
-const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'fbar', 'p-tgl', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'mp-k', 'mp-go', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
+const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'fbar', 'p-tgl', 'lebar', 'fs', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'mp-k', 'mp-go', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
   'goto-dok', 'fprio', 'day', 'goto-ready', 'goto-komit', 'tl-goto', 'hmode', 'h-tab', 'log-goto', 'log-all', 'log-buka', 'kw', 'rantai', 'r-tgl', 'r-all']);
 const RO_TAMPIL = new Set(['kst', 'sepakat', 'waste']); // tombol status: tetap terlihat (menunjukkan status) tapi nonaktif
 function roLock(root) {
@@ -590,7 +590,15 @@ function applyJd() {
     p.mulai = e ? e.mulai : p._m0; p.selesai = e ? e.selesai : p._s0; p.ubah = !!e;
   }
 }
+const LEBAR = { '': 'Normal', lebar: 'Lebar', penuh: 'Penuh' };
+const LEBAR_SVG = { '': '<path d="M9 5H5v4M15 5h4v4M9 19H5v-4M15 19h4v-4"/>', lebar: '<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>', penuh: '<path d="M5 9V5h4M19 9V5h-4M5 15v4h4M19 15v4h-4"/><rect x="9" y="9" width="6" height="6" rx="1"/>' };
+function terapLebar() {
+  const v = D?.settings?.lebar || '', b = $('#lebar-btn');
+  document.documentElement.dataset.lebar = v;
+  if (b) { b.innerHTML = `<svg viewBox="0 0 24 24">${LEBAR_SVG[v]}</svg>`; b.title = `Lebar tampilan: ${LEBAR[v]} (klik untuk ganti)`; b.setAttribute('aria-label', b.title); }
+}
 function render() {
+  terapLebar();
   applyJd();
   TLc = null;
   document.querySelector('.wk').hidden = !hasMaster();
@@ -1401,6 +1409,8 @@ function vIssue() {
 function settingsForm() {
   const s = D.settings;
   return `<div class="ro-ok"><h3>Data & pengaturan</h3>
+  <div class="frow"><label class="f">Lebar tampilan (perangkat ini)<select name="lebar">${Object.entries(LEBAR).map(([k, l]) => opt(k, s.lebar || '', { '': 'Normal (980 px)', lebar: 'Lebar (1440 px)', penuh: 'Penuh – selebar jendela' }[k])).join('')}</select></label>
+    <div class="f">Layar penuh<button type="button" class="btn" data-act="fs" style="margin-top:3px">${document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh (F11)'}</button></div></div>
   <label class="f">Tanggal update<select name="tglMode">${opt('auto', s.tglMode, 'Otomatis = hari ini')}${opt('fixed', s.tglMode, 'Tanggal tertentu')}</select></label>
   <label class="f">Tanggal (bila tertentu)<input type="date" name="tglFixed" value="${esc(s.tglFixed || D.meta.tglUpdate || '')}"></label>
   ${RO ? '' : `<label class="f">Target PPC (%)<input type="number" name="targetPPC" min="0" max="100" value="${Math.round(D.meta.targetPPC * 100)}"></label>`}
@@ -2479,8 +2489,11 @@ document.addEventListener('click', e => {
   // tombol di dialog detail dokumen: tutup detail dulu (dialog berikutnya memakai #dlg yang sama)
   if (['dok-st', 'dok-edit', 'goto-ready'].includes(a) && el.closest('#dlg')?.open) $('#dlg').close();
   switch (a) {
+    case 'lebar': { const k = Object.keys(LEBAR), v = k[(k.indexOf(D.settings.lebar || '') + 1) % k.length]; D.settings.lebar = v; persist(); terapLebar(); toast('Lebar tampilan: ' + LEBAR[v]); break; } // per perangkat
+    case 'fs': { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => toast('Browser tidak mengizinkan layar penuh – tekan F11')); if ($('#dlg').open) $('#dlg').close(); break; }
     case 'settings':
       openDlg(settingsForm(), fd => {
+        D.settings.lebar = fd.get('lebar') || ''; terapLebar();
         D.settings.tglMode = fd.get('tglMode');
         D.settings.tglFixed = fd.get('tglFixed') || null;
         if (!RO) D.meta.targetPPC = Math.max(0, Math.min(100, +fd.get('targetPPC') || 80)) / 100;
