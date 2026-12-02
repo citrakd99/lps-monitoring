@@ -381,3 +381,8 @@ html.ro button:disabled[data-act] { opacity: 1; cursor: default; }
 /* grafik manpower: angka total di atas batang; di layar sempit grafik digeser agar angka terbaca */
 .mp-sc svg.chart { min-width: 620px; }
 svg.chart text.mp-v { font-size: 11px; font-weight: 700; fill: var(--text, currentColor); stroke: var(--surface); stroke-width: 3px; paint-order: stroke; }
+/* v52 progress kumulatif paket: target akhir minggu di kartu komitmen & garis target di bar */
+.k-tgt { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin-top: 6px; }
+.k-tgt input { width: 5.5em; text-align: right; min-height: 32px; padding: 4px 6px; }
+.bar-h.tgt-bar { position: relative; }
+.bar-h.tgt-bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text); opacity: .7; }

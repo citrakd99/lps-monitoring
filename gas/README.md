@@ -8,7 +8,7 @@
    (Bisa juga dilihat/diganti di ⚙ Project Settings → Script Properties → `TEAM_KEY`.)
 
 Sheet akan berisi tab **Tasks**, **DailyLog**, **Master** (jadwal dari Excel), dan **Log** (riwayat siapa mengubah apa).
-**Memperbarui script yang sudah terpasang** (mis. setelah daily log memakai bobot & % tercapai): tempel `Code.gs` terbaru → jalankan `setup()` sekali lagi (menambah tab **Master**, kolom `bobot`, `capaian` di DailyLog, `prio`, `koord`, `followup` di Tasks, tab **Progress** untuk actual mingguan, serta **Manpower** dan **Dokumen** untuk modul Resource – tab ini juga dibuat otomatis bila belum ada) → **Deploy → Manage deployments → Edit → Version: New version** (URL tetap sama). `push_master.py` menolak jalan bila server masih versi lama.
+**Memperbarui script yang sudah terpasang** (wajib untuk v52 – progress kumulatif paket: kolom `pp`, `tgt` di Tasks dan `tk`, `ak`, `tipe` di DailyLog; tanpa ini progress kumulatif hanya tersimpan di masing-masing HP): tempel `Code.gs` terbaru → jalankan `setup()` sekali lagi (menambah tab **Master**, kolom `bobot`, `capaian` di DailyLog, `prio`, `koord`, `followup` di Tasks, tab **Progress** untuk actual mingguan, serta **Manpower** dan **Dokumen** untuk modul Resource – tab ini juga dibuat otomatis bila belum ada) → **Deploy → Manage deployments → Edit → Version: New version** (URL tetap sama). `push_master.py` menolak jalan bila server masih versi lama.
 
 ## 2. Deploy sebagai Web App
 1. **Deploy → New deployment** → ikon roda → **Web app**.

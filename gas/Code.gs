@@ -30,6 +30,7 @@ var TABLES = {
       .concat(['prio', 'koord', 'followup']) // prioritas: ditambah di akhir agar baris lama tetap sejajar
       .concat(['bl']) // id aktivitas Timeline Schedule (task diambil dari timeline)
       .concat(['induk', 'porsi']) // pekerjaan multi-minggu: kode task pertama rantai & porsi (%) task ini terhadap total
+      .concat(['pp', 'tgt']) // v52: paket pekerjaan (1 paket = 100%) & target progress kumulatif akhir minggu (%)
   },
   progress: { // actual progress mingguan (kumulatif proyek, input manual)
     sheet: 'Progress', key: 'w',
@@ -57,6 +58,7 @@ var TABLES = {
     cols: ['id', 'tgl', 'kode', 'target', 'tercapai', 'progress', 'penyebab', 'catatan', '_u', '_by', '_del', '_rev', 'bobot', 'capaian']
       .concat(['masalah', 'tindakan']) // log masalah: detail masalah & tindak lanjut bila target tidak tercapai
       .concat(['waste', 'jamHilang', 'orang']) // TIMWOODS: jenis waste (kode, dipisah koma), jam hilang, orang terdampak
+      .concat(['tk', 'ak', 'tipe']) // v52: target & aktual progress kumulatif paket (%), tipe 'upd' = update progress tanpa janji
   }
 };
 
