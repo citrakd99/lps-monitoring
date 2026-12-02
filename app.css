@@ -401,3 +401,19 @@ svg.chart text.mp-v { font-size: 11px; font-weight: 700; fill: var(--text, curre
 .pohon-i > .item { margin-top: 6px; }
 .pohon-t { font-size: 13px; font-weight: 600; text-decoration: none; }
 .pohon-t .lp { display: inline-block; width: 12px; color: var(--muted); }
+/* sorotan task PENDING */
+.item.pend { border-left: 5px solid var(--warn); background: linear-gradient(90deg, var(--warn-bg), var(--surface) 55%); }
+.item.pend.lewat { border-left-color: var(--bad); background: linear-gradient(90deg, var(--bad-bg), var(--surface) 55%); }
+.pend-tag { font-size: 12px; font-weight: 700; color: var(--warn); margin: -2px 0 6px; letter-spacing: .02em; }
+.item.pend.lewat .pend-tag { color: var(--bad); }
+@media print {
+  #print td.pend { background: #fde3b0 !important; font-weight: bold; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print td.rdy { background: #dff3e3 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+@media print {
+  #print tr.pend td { background: #fff1d6 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print tr.pend td:first-child { box-shadow: inset 4px 0 0 #d98a00; }
+  #print tr.pend.lewat td { background: #fde4e1 !important; }
+  #print tr.pend.lewat td:first-child { box-shadow: inset 4px 0 0 #c0392b; }
+  #print tr.pend td.pend { background: #fbc96b !important; }
+}
