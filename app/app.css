@@ -391,3 +391,13 @@ svg.chart text.mp-v { font-size: 11px; font-weight: 700; fill: var(--text, curre
 .fbar button[class*="fb-"]::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .fbar .fb-late::before { background: var(--bad); } .fbar .fb-ok::before { background: var(--ok); } .fbar .fb-closed::before { background: var(--info); }
 .fbar .fb-jalan::before { background: linear-gradient(90deg, var(--bad) 50%, var(--ok) 50%); }
+/* pohon paket pekerjaan: task terbaru + task minggu sebelumnya */
+.pohon { border-left: 3px solid var(--info); padding-left: 10px; margin: 0 0 14px; }
+.pohon-h { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 0 0 6px; color: var(--muted); }
+.pohon-h b { color: var(--text); }
+.pohon > .item { margin-bottom: 6px; }
+.pohon-c { margin-left: 16px; border-left: 2px dashed var(--line); padding-left: 10px; }
+.pohon-i { margin: 6px 0; }
+.pohon-i > .item { margin-top: 6px; }
+.pohon-t { font-size: 13px; font-weight: 600; text-decoration: none; }
+.pohon-t .lp { display: inline-block; width: 12px; color: var(--muted); }

@@ -20,7 +20,7 @@ function lsKunci(baru, akhir) {
 }
 const KEY = RO ? lsKunci('lps-spv', 'spv') : lsKunci('lps-v1', 'v1');
 // aksi yang boleh di mode SPV: navigasi, filter, detail, sinkron (tarik)
-const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'fbar', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'mp-k', 'mp-go', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
+const RO_OK = new Set(['settings', 'sync-now', 'sync-off', 'fbar', 'p-tgl', 'sd-tab', 'mp-day', 'mp-all', 'mp-load', 'mp-k', 'mp-go', 'dok-f', 'drv-load', 'dok-kat', 'dok-grp', 'dok-info',
   'goto-dok', 'fprio', 'day', 'goto-ready', 'goto-komit', 'tl-goto', 'hmode', 'h-tab', 'log-goto', 'log-all', 'log-buka', 'kw', 'rantai', 'r-tgl', 'r-all']);
 const RO_TAMPIL = new Set(['kst', 'sepakat', 'waste']); // tombol status: tetap terlihat (menunjukkan status) tapi nonaktif
 function roLock(root) {
@@ -66,7 +66,7 @@ const opt = (v, cur, label) => `<option value="${esc(v)}"${String(v) === String(
 const pct = (x, d = 0) => x == null || isNaN(x) ? '–' : (x * 100).toFixed(d) + '%';
 
 let D = null;
-const UI = { hTab: '', lgFrom: null, lgTo: null, lgPeny: '', lgDis: '', lgPic: '', lgQ: '', lgAll: false, lgWaste: '', wBuka: {}, wPilih: false, rBuka: {}, jdBuka: {}, view: 'dash', week: '', jSearch: '', jDis: '', jLook: '2', jFrom: null, harianTgl: null, focus: null, fPrio: '', sd: 'mp', mpTgl: null, mpAll: false, dokF: 'open', dokScope: '', dokJenis: '', dokSub: '', dokQ: '', dokTutup: [], llF: '', llDis: '', llQ: '', kTo: '', mpK: '', fBar: '' };
+const UI = { hTab: '', lgFrom: null, lgTo: null, lgPeny: '', lgDis: '', lgPic: '', lgQ: '', lgAll: false, lgWaste: '', wBuka: {}, wPilih: false, rBuka: {}, jdBuka: {}, view: 'dash', week: '', jSearch: '', jDis: '', jLook: '2', jFrom: null, harianTgl: null, focus: null, fPrio: '', sd: 'mp', mpTgl: null, mpAll: false, dokF: 'open', dokScope: '', dokJenis: '', dokSub: '', dokQ: '', dokTutup: [], llF: '', llDis: '', llQ: '', kTo: '', mpK: '', fBar: '', pBuka: {} };
 
 /* ---------- tanggal ---------- */
 const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -275,6 +275,28 @@ const pBar = t => ppAt(ppOf(t)) >= 100 ? 'closed' : stP(t) === 'LATE / DELAY' ||
 const FBAR = { '': ['Semua status', () => true], jalan: ['Berjalan (late + on track)', t => pBar(t) !== 'closed'], late: ['Late', t => pBar(t) === 'late'], ok: ['On track', t => pBar(t) === 'ok'], closed: ['Closed', t => pBar(t) === 'closed'] };
 const barOK = t => (FBAR[UI.fBar] || FBAR[''])[1](t);
 const barF = ts => `<div class="prio-f fbar" role="group" aria-label="Filter status progress">${Object.entries(FBAR).map(([k, [l, f]]) => `<button type="button" data-act="fbar" data-v="${k}" class="${UI.fBar === k ? 'on' : ''}${k ? ' fb-' + k : ''}">${l} <b>${ts.filter(f).length}</b></button>`).join('')}</div>`;
+/* TAMPILAN POHON per paket pekerjaan: task minggu terbaru = kartu utama; task minggu sebelumnya (induk / lanjutan sebelumnya)
+   diringkas di bawahnya dan bisa dibuka. ts = daftar terfilter & terurut; hdr(top, prev) = judul minggu (mode rentang). */
+function pohon(ts, kartu, hdr) {
+  const g = new Map();
+  ts.forEach(t => { const k = ppOf(t); if (!g.has(k)) g.set(k, []); g.get(k).push(t); });
+  const tops = [...g.values()].map(M => [...M].sort((a, b) => b.minggu - a.minggu || b.kode.localeCompare(a.kode)));
+  tops.sort((a, b) => ts.indexOf(a[0]) - ts.indexOf(b[0]));
+  let h = '', prev = null;
+  for (const S of tops) {
+    const top = S[0], k = ppOf(top);
+    if (hdr) h += hdr(top, prev); prev = top;
+    if (S.length === 1) { h += kartu(top); continue; }
+    h += `<div class="pohon"><div class="pohon-h"><span>Paket <b>${esc(ppNama(k).slice(0, 70))}</b></span><a href="#" data-act="rantai" data-kode="${esc(top.kode)}">progress ${pc(ppAt(k))} · ${ppTasks(k).length} minggu →</a></div>
+      ${kartu(top)}
+      <div class="pohon-c">${S.slice(1).map(x => { const b = UI.pBuka[x.kode];
+        return `<div class="pohon-i"><a href="#" class="pohon-t" data-act="p-tgl" data-kode="${esc(x.kode)}"><span class="lp">${b ? '▾' : '▸'}</span> W${x.minggu} · ${esc(x.kode)} <small class="muted">sebelumnya · target ${pc(tTgt(x))} · capaian ${pc(prog(x.kode) || 0)}</small></a> ${x.disepakati === 'Ya' ? stChip(stP(x) || stK(x)) : x.disepakati === 'Tidak' ? '<span class="chip bad">ditunda</span>' : ''}${b ? kartu(x) : ''}</div>`; }).join('')}</div></div>`;
+  }
+  return h;
+}
+// keterangan asal task di kartu (berguna saat hanya 1 minggu yang tampil)
+const asalTask = t => { const P = ppTasks(ppOf(t)), i = P.indexOf(t), a = i > 0 ? P[i - 1] : null;
+  return a ? `<div class="muted" style="font-size:12px;margin-top:6px">↰ lanjutan dari W${a.minggu} <a href="#" data-act="rantai" data-kode="${esc(t.kode)}">${esc(a.kode)}</a> · paket saat itu ${pc(tAkhir(a))}</div>` : ''; };
 // chip progres: capaian minggu ini + progress kumulatif paket terhadap target akhir minggu
 function progChips(t) {
   const p = prog(t.kode) || 0, z = ppAt(ppOf(t)), g = tTgt(t), b = pBar(t);
@@ -938,8 +960,7 @@ function vKomit() {
   ${lj.length ? `<div class="fu" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${lj.length} paket pekerjaan</b> di W${UI.week} belum 100% dan belum punya task di W${+UI.week + 1}.</span><button class="btn sm" data-act="lanjut-semua" data-w="${UI.week}">Lanjutkan semua ke W${+UI.week + 1}</button></div>` : ''}
   <p class="muted" style="margin-top:-6px">${n} task · ${ya} disepakati${n ? ' (' + pct(ya / n) + ')' : ''}. Pilih <b>Ya</b> saat rapat mingguan untuk task yang sanggup dikerjakan.</p>
   ${gap}
-  ${ts.map((t, i) => `${rg && (i === 0 || ts[i - 1].minggu !== t.minggu) ? (() => { const o = weekObj(t.minggu), T = ts.filter(x => x.minggu === t.minggu);
-      return `<h3 class="k-wk">W${t.minggu}${o ? ` <small class="muted">${fmt(o.start)} – ${fmt(o.end)} · ${T.length} task · ${T.filter(x => x.disepakati === 'Ya').length} disepakati</small>` : ''}</h3>`; })() : ''}
+  ${pohon(ts, t => `
     <div class="item" id="k-${esc(t.kode)}">
       <div class="hd"><div><span class="code">${esc(t.kode)}</span> <span class="ttl">${esc(t.uraian || '(tanpa uraian)')}</span>
         <div class="sub">${esc(t.pekerjaan)}</div></div>
@@ -958,10 +979,11 @@ function vKomit() {
         ${perluLanjut(t) ? `<button class="btn sm" data-act="lanjut" data-kode="${esc(t.kode)}" title="Buat task lanjutan (sisa pekerjaan) di minggu berikutnya">→ W${+t.minggu + 1}</button>` : ''}
         <button class="btn sm" data-act="task-edit" data-kode="${esc(t.kode)}">Ubah</button>
       </div>
-      ${(() => { const l = lanjutanDari(t); return l ? `<div class="muted" style="font-size:12px;margin-top:6px">↪ dilanjutkan ke W${l.minggu} sebagai <a href="#komit" data-act="kw" data-v="${l.minggu}">${esc(l.kode)}</a></div>` : ''; })()}
+      ${asalTask(t)}${(() => { const l = lanjutanDari(t); return l ? `<div class="muted" style="font-size:12px;margin-top:6px">↪ dilanjutkan ke W${l.minggu} sebagai <a href="#komit" data-act="kw" data-v="${l.minggu}">${esc(l.kode)}</a></div>` : ''; })()}
       ${fuNote(t)}
       ${t.disepakati === 'Tidak' ? `<input type="text" style="margin-top:8px" placeholder="Alasan ditunda / catatan rapat" value="${esc(t.alasan)}" data-f="task|${esc(t.kode)}|alasan" class="${t.alasan ? '' : 'need'}">` : ''}
-    </div>`).join('') || '<div class="empty">Belum ada task untuk filter ini. Tekan <b>+ Task</b>.</div>'}
+    </div>`, rg ? (t, prev) => prev && prev.minggu === t.minggu ? '' : (() => { const o = weekObj(t.minggu), T = ts.filter(x => x.minggu === t.minggu);
+      return `<h3 class="k-wk">W${t.minggu}${o ? ` <small class="muted">${fmt(o.start)} – ${fmt(o.end)} · ${T.length} task · ${T.filter(x => x.disepakati === 'Ya').length} disepakati</small>` : ''}</h3>`; })() : null) || '<div class="empty">Belum ada task untuk filter ini. Tekan <b>+ Task</b>.</div>'}
   <button class="btn pri fab" data-act="${TL().length ? 'tl-pick' : 'task-new'}" data-w="${TL().length ? tlWeek() : ''}">+ Task</button>`;
 }
 
@@ -1046,7 +1068,7 @@ function vReady() {
   </div>
   <div class="bar"><span class="muted" style="font-size:13px;flex:1">Task READY otomatis diringkas – ketuk judul untuk membuka.</span>
     <button class="btn sm" data-act="r-all" data-v="1">Buka semua</button><button class="btn sm" data-act="r-all" data-v="0">Ringkas semua</button></div>
-  ${ts.filter(prioOK).filter(barOK).sort((a, b) => byPrio(a, b) || (stK(a) === 'PENDING' ? 0 : 1) - (stK(b) === 'PENDING' ? 0 : 1) || a.kode.localeCompare(b.kode)).map(t => {
+  ${pohon(ts.filter(prioOK).filter(barOK).sort((a, b) => byPrio(a, b) || (stK(a) === 'PENDING' ? 0 : 1) - (stK(b) === 'PENDING' ? 0 : 1) || a.kode.localeCompare(b.kode)), t => {
     const p = prog(t.kode), sp = stP(t), buka = rBuka(t);
     const kr = KK.filter(k => t.k[k].st !== 'OK'), kSum = !kr.length ? 'Kendala: semua OK' : KK.map(k => t.k[k].st === 'OK' ? '' : `${KAT[k]} ${t.k[k].st === 'Cek' ? 'belum dicek' : 'pending'}`).filter(Boolean).join(' · ');
     const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar st-${pBar(t)}" style="flex:1;min-width:120px" title="Progress paket terkini ${pc(ppAt(ppOf(t)))} · garis = target akhir W${t.minggu}"><i style="width:${Math.min(ppAt(ppOf(t)), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && ppAt(ppOf(t)) < 100 ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
@@ -1079,7 +1101,7 @@ function vReady() {
       ${sp === 'LATE / DELAY' || sp === 'CLOSED' ? `<label class="f" style="margin-top:8px">Penyebab terlambat<select data-f="task|${esc(t.kode)}|penyebabTerlambat" class="${t.penyebabTerlambat ? '' : 'need'}">${opt('', t.penyebabTerlambat, '– pilih –')}${D.penyebab.map(x => opt(x, t.penyebabTerlambat)).join('')}</select></label>` : ''}
       <input type="text" style="margin-top:8px" placeholder="Catatan kendala" value="${esc(t.catatanKendala)}" data-f="task|${esc(t.kode)}|catatanKendala">`}
     </div>`;
-  }).join('') || '<div class="empty">Belum ada task yang disepakati. Buka tab <a href="#komit">Komitmen</a>.</div>'}`;
+  }) || '<div class="empty">Belum ada task yang disepakati. Buka tab <a href="#komit">Komitmen</a>.</div>'}`;
 }
 
 /* kartu satu janji di dalam header task (Harian) */
@@ -2480,6 +2502,7 @@ document.addEventListener('click', e => {
     case 'dok-kendala': dokKendala(task); break;
     case 'goto-dok': UI.sd = 'dok'; UI.dokF = ''; UI.focus = 'd-' + el.dataset.id; if (UI.view === 'sd') render(); dokInfo(el.dataset.id); break;
     case 'fbar': UI.fBar = el.dataset.v; render(); break;
+    case 'p-tgl': e.preventDefault(); UI.pBuka[kode] = !UI.pBuka[kode]; render(); break;
     case 'fprio': UI.fPrio = el.dataset.v; if (el.tagName === 'A') break; render(); break; // <a> → hashchange render
     case 'pdf': {
       const r = el.dataset.r;
