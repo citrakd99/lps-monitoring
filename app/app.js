@@ -205,6 +205,7 @@ function wajibCek(t) { KK.forEach(k => { if (t.k[k].st === 'OK') t.k[k].st = 'Ce
 function stP(t) {
   if (stK(t) !== 'READY') return '';
   if ((prog(t.kode) || 0) >= 100) return 'FINISH';
+  if (ppAt(ppOf(t)) >= 100) return 'CLOSED'; // paket selesai 100%, tapi target minggu itu tidak tercapai tepat waktu (PPC minggu itu tetap tidak dihitung)
   if (t.selesai && tgl() > t.selesai) return 'LATE / DELAY';
   return 'ON PROGRESS';
 }
@@ -268,10 +269,12 @@ function rootOf(t, seen = {}) {
 }
 // riwayat paket pekerjaan: semua task mingguan paket yang sama + progress kumulatif terbaru
 function rantai(t) { const pp = ppOf(t), M = ppTasks(pp); return { pp, M, idx: M.indexOf(t), total: ppAt(pp), root: pp }; }
+// warna bar / chip paket: closed (paket 100%) biru · late merah · on track hijau
+const pBar = t => ppAt(ppOf(t)) >= 100 ? 'closed' : stP(t) === 'LATE / DELAY' || (t.selesai && tgl() > t.selesai && (prog(t.kode) || 0) < 100) ? 'late' : 'ok';
 // chip progres: capaian minggu ini + progress kumulatif paket terhadap target akhir minggu
 function progChips(t) {
-  const p = prog(t.kode) || 0, z = tAkhir(t), g = tTgt(t);
-  return `<span class="chip ${p >= 100 ? 'info' : p ? 'prog' : ''}" title="Kenaikan aktual ÷ kenaikan target minggu ini">Minggu ini ${pc(p)}</span><a href="#" class="chip ${z >= 100 ? 'info' : z >= g ? 'ok' : 'warn'}" data-act="rantai" data-kode="${esc(t.kode)}" title="Riwayat & update progress paket">Paket ${pc(z)} · target W${t.minggu} ${pc(g)}</a>`;
+  const p = prog(t.kode) || 0, z = ppAt(ppOf(t)), g = tTgt(t), b = pBar(t);
+  return `<span class="chip ${p >= 100 ? 'info' : p ? 'prog' : ''}" title="Kenaikan aktual ÷ kenaikan target minggu W${t.minggu}">W${t.minggu} ${pc(p)}</span><a href="#" class="chip ${b === 'closed' ? 'info' : b === 'late' ? 'bad' : 'ok'}" data-act="rantai" data-kode="${esc(t.kode)}" title="Riwayat & update progress paket">Paket ${pc(z)} · target W${t.minggu} ${pc(g)}</a>`;
 }
 function rantaiDlg(t) {
   const r = rantai(t), P = ppPts(r.pp);
@@ -307,7 +310,7 @@ function updProg(t, d0) {
 }
 const nextKode = () => 'T-' + String(D.tasks.reduce((m, t) => Math.max(m, +(/(\d+)$/.exec(t.kode) || [0, 0])[1]), 0) + 1).padStart(3, '0');
 const label = t => `${t.uraian}${t.pic ? ' (' + t.pic + ')' : ''}`;
-const stChip = s => s ? `<span class="chip ${{ READY: 'ok', PENDING: 'warn', FINISH: 'info', 'LATE / DELAY': 'bad', 'ON PROGRESS': 'prog', 'Berjalan': 'prog', 'Belum mulai': '', 'Selesai (jadwal)': 'info', 'On track': 'ok', 'Hari ini': 'warn', '⚠ LEWAT TARGET': 'bad', 'Belum ada target': 'warn', Ya: 'ok', Tidak: 'bad' }[s] ?? ''}">${esc(s)}</span>` : '';
+const stChip = s => s ? `<span class="chip ${{ READY: 'ok', PENDING: 'warn', FINISH: 'info', CLOSED: 'info', 'LATE / DELAY': 'bad', 'ON PROGRESS': 'prog', 'Berjalan': 'prog', 'Belum mulai': '', 'Selesai (jadwal)': 'info', 'On track': 'ok', 'Hari ini': 'warn', '⚠ LEWAT TARGET': 'bad', 'Belum ada target': 'warn', Ya: 'ok', Tidak: 'bad' }[s] ?? ''}">${esc(s)}</span>` : '';
 
 /* ---------- penyimpanan ---------- */
 function blankK() { return Object.fromEntries(KK.map(k => [k, { st: 'OK', issue: '', detail: '', pic: '', target: null }])); }
@@ -584,7 +587,7 @@ function vDash() {
   const iss = issueList(), over = iss.filter(x => x.sisa != null && x.sisa < 0);
   const disc = [...new Set(D.tasks.map(t => t.disiplin).filter(Boolean))];
   const komitAll = D.tasks.filter(inWeek).length;
-  const fu = D.tasks.filter(t => inWeek(t) && perluFU(t) && stP(t) !== 'FINISH').sort((a, b) => byPrio(a, b) || a.kode.localeCompare(b.kode));
+  const fu = D.tasks.filter(t => inWeek(t) && perluFU(t) && !['FINISH', 'CLOSED'].includes(stP(t))).sort((a, b) => byPrio(a, b) || a.kode.localeCompare(b.kode));
 
   return `
   <div class="grid kpis">
@@ -593,7 +596,7 @@ function vDash() {
     <div class="kpi warn"><b>${pend}</b><span>Pending (make ready)</span></div>
     <div class="kpi"><b>${by('ON PROGRESS')}</b><span>On Progress</span></div>
     <div class="kpi bad"><b>${by('LATE / DELAY')}</b><span>Late / Delay</span></div>
-    <div class="kpi info"><b>${by('FINISH')}</b><span>Finish</span></div>
+    <div class="kpi info"><b>${by('FINISH')}${by('CLOSED') ? `<small class="muted" style="font-size:13px"> + ${by('CLOSED')} closed</small>` : ''}</b><span>Finish${by('CLOSED') ? ' (closed = paket selesai setelah minggunya)' : ''}</span></div>
     <div class="kpi ${pj.ppc == null ? '' : pj.ppc >= tgt ? 'ok' : 'bad'}"><b>${pct(pj.ppc)}</b><span>PPC ${UI.week === '' ? 'total' : 'minggu ' + UI.week} · ${pj.ya}/${pj.n} janji tercapai (target ${pct(tgt)})</span></div>
     <div class="kpi ${pw.ppc == null ? '' : pw.ppc >= tgt ? 'ok' : 'warn'}"><b>${pct(pw.ppc)}</b><span>Task Finish ÷ Final · ${pw.fin}/${pw.final}</span></div>
     <div class="kpi ${!A ? '' : A.aktual >= (planA?.cum ?? 0) ? 'ok' : 'bad'}"><b>${A ? pc(A.aktual) : '–'}</b><span>${A ? `Actual s/d W${A.w} · rencana ${pc(planA?.cum)} · deviasi ${dev(A.aktual - (planA?.cum ?? 0))}` : 'Actual progress belum diisi'}</span></div>
@@ -632,7 +635,7 @@ function vDash() {
            ['Pending', t => t.disepakati === 'Ya' && inWeek(t) && stK(t) === 'PENDING'],
            ['On Progress', t => t.disepakati === 'Ya' && inWeek(t) && stP(t) === 'ON PROGRESS'],
            ['Late / Delay', t => t.disepakati === 'Ya' && inWeek(t) && stP(t) === 'LATE / DELAY'],
-           ['Finish', t => t.disepakati === 'Ya' && inWeek(t) && stP(t) === 'FINISH']]
+           ['Finish', t => t.disepakati === 'Ya' && inWeek(t) && ['FINISH', 'CLOSED'].includes(stP(t))]]
           .map(([n, f]) => `<tr><td>${n}</td>${disc.map(d => `<td class="n">${D.tasks.filter(t => t.disiplin === d && f(t)).length}</td>`).join('')}<td class="n"><b>${D.tasks.filter(f).length}</b></td></tr>`).join('')}
         <tr><td>% Komitmen</td>${disc.map(d => { const a = D.tasks.filter(t => t.disiplin === d && inWeek(t)); return `<td class="n">${pct(a.length ? a.filter(t => t.disepakati === 'Ya').length / a.length : null)}</td>`; }).join('')}<td class="n"><b>${pct(komitAll ? ts.length / komitAll : null)}</b></td></tr>
       </table></div>
@@ -713,7 +716,7 @@ function vJadwal() {
   <p class="muted" style="margin-top:-4px">${list.length} pekerjaan${look === 'all' ? '' : ` aktif ${fmt(wF?.start)} – ${fmt(wT?.end)}`}</p>
   ${list.map(p => {
     const ts = D.tasks.filter(t => t.pekerjaan === p.nama);
-    const ok = ts.filter(t => t.disepakati === 'Ya'), fin = ok.filter(t => stP(t) === 'FINISH').length;
+    const ok = ts.filter(t => t.disepakati === 'Ya'), fin = ok.filter(t => ['FINISH', 'CLOSED'].includes(stP(t))).length;
     return `<div class="item">
       <div class="hd"><div><span class="code">${esc(p.kode)}</span> <span class="ttl">${esc(p.nama.replace(/^\S+\s/, ''))}</span>
         <div class="sub">${esc(p.bill)}${p.area ? ' · ' + esc(p.area) : ''}</div></div>
@@ -1040,7 +1043,7 @@ function vReady() {
   ${ts.filter(prioOK).sort((a, b) => byPrio(a, b) || (stK(a) === 'PENDING' ? 0 : 1) - (stK(b) === 'PENDING' ? 0 : 1) || a.kode.localeCompare(b.kode)).map(t => {
     const p = prog(t.kode), sp = stP(t), buka = rBuka(t);
     const kr = KK.filter(k => t.k[k].st !== 'OK'), kSum = !kr.length ? 'Kendala: semua OK' : KK.map(k => t.k[k].st === 'OK' ? '' : `${KAT[k]} ${t.k[k].st === 'Cek' ? 'belum dicek' : 'pending'}`).filter(Boolean).join(' · ');
-    const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar" style="flex:1;min-width:120px" title="Progress paket · garis = target akhir minggu"><i style="width:${Math.min(tAkhir(t), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && ppAt(ppOf(t)) < 100 ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
+    const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar st-${pBar(t)}" style="flex:1;min-width:120px" title="Progress paket terkini ${pc(ppAt(ppOf(t)))} · garis = target akhir W${t.minggu}"><i style="width:${Math.min(ppAt(ppOf(t)), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && ppAt(ppOf(t)) < 100 ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
     return `<div class="item${buka ? '' : ' tutup'}" id="r-${esc(t.kode)}">
       <div class="hd lipat" data-act="r-tgl" data-kode="${esc(t.kode)}" role="button" aria-expanded="${buka}"><div><span class="lp">${buka ? '▾' : '▸'}</span> <span class="code">${esc(t.kode)}</span> <span class="ttl">${esc(t.uraian)}</span>
         <div class="sub">${esc(t.pekerjaan)}${buka ? '' : ` · W${t.minggu} · PIC ${esc(t.pic || '–')}`}</div></div>
@@ -1067,7 +1070,7 @@ function vReady() {
           </div>` : ''}
         </div>`;
       }).join('')}
-      ${sp === 'LATE / DELAY' ? `<label class="f" style="margin-top:8px">Penyebab terlambat<select data-f="task|${esc(t.kode)}|penyebabTerlambat" class="${t.penyebabTerlambat ? '' : 'need'}">${opt('', t.penyebabTerlambat, '– pilih –')}${D.penyebab.map(x => opt(x, t.penyebabTerlambat)).join('')}</select></label>` : ''}
+      ${sp === 'LATE / DELAY' || sp === 'CLOSED' ? `<label class="f" style="margin-top:8px">Penyebab terlambat<select data-f="task|${esc(t.kode)}|penyebabTerlambat" class="${t.penyebabTerlambat ? '' : 'need'}">${opt('', t.penyebabTerlambat, '– pilih –')}${D.penyebab.map(x => opt(x, t.penyebabTerlambat)).join('')}</select></label>` : ''}
       <input type="text" style="margin-top:8px" placeholder="Catatan kendala" value="${esc(t.catatanKendala)}" data-f="task|${esc(t.kode)}|catatanKendala">`}
     </div>`;
   }).join('') || '<div class="empty">Belum ada task yang disepakati. Buka tab <a href="#komit">Komitmen</a>.</div>'}`;
@@ -1386,7 +1389,7 @@ function settingsForm() {
       <li><b>Komitmen</b>: buat task detail, saat rapat mingguan tandai <b>Disepakati</b>.</li>
       <li><b>Make Ready</b>: cek 4 kendala; bila Pending wajib isi issue, PIC & target. Semua OK = <b>READY</b>.</li>
       <li><b>Harian</b>: pagi isi janji, target & bobot (% dari task); sore isi <b>actual progress hari ini (% dari task)</b> & penyebab bila actual &lt; bobot. % tercapai, Tercapai? & progress dihitung otomatis.</li>
-      <li>Progress 100% = <b>FINISH</b>; lewat rencana selesai = <b>LATE / DELAY</b>. PPC = tercapai ÷ dijanjikan (target ≥ 80%).</li>
+      <li>Target akhir minggu tercapai = <b>FINISH</b>; paket 100% tapi setelah minggunya = <b>CLOSED</b>; lewat rencana selesai = <b>LATE / DELAY</b>. PPC = tercapai ÷ dijanjikan (target ≥ 80%).</li>
     </ol></details>
   <div class="dlg-act"><button value="cancel" class="btn" formnovalidate>Tutup</button><button value="save" class="btn pri">Simpan</button></div></div>`;
 }
