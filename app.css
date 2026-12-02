@@ -431,3 +431,4 @@ html[data-lebar="lebar"] main { max-width: 1440px; }
 html[data-lebar="penuh"] main { max-width: none; padding-left: 24px; padding-right: 24px; }
 .lebar-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 1000px) { .lebar-btn { display: none; } } /* layar sempit: sudah selebar layar */
+.rw-act { white-space: nowrap; text-align: right; } .rw-act .btn + .btn { margin-left: 4px; }

@@ -107,7 +107,8 @@ function ppIdx() {
     if (!P.has(k)) P.set(k, []);
     P.get(k).push(x);
   }
-  for (const a of P.values()) a.sort((p, q) => p.tgl.localeCompare(q.tgl) || String(p.id).localeCompare(String(q.id)));
+  // tanggal sama: laporan yang terakhir diisi / diubah (_u) yang berlaku
+  for (const a of P.values()) a.sort((p, q) => p.tgl.localeCompare(q.tgl) || String(p._u || '').localeCompare(String(q._u || '')) || String(p.id).localeCompare(String(q.id)));
   return (PPc = { T, P });
 }
 const taskOf = kode => ppIdx().T.get(kode);
@@ -317,27 +318,32 @@ function rantaiDlg(t) {
   <div class="scroll"><table class="tbl"><tr><th>Minggu</th><th>Task</th><th class="n">Awal</th><th class="n">Target</th><th class="n">Aktual</th><th class="n">Capaian</th><th>Status</th></tr>
   ${r.M.map(x => `<tr${x === t ? ' style="font-weight:600"' : ''}><td>W${x.minggu}</td><td><span class="code">${esc(x.kode)}</span></td><td class="n">${pc(tAwal(x))}</td><td class="n">${pc(tTgt(x))}</td><td class="n">${pc(tAkhir(x))}</td><td class="n">${pc(prog(x.kode))}</td><td>${x.disepakati === 'Ya' ? stChip(stP(x) || stK(x)) : x.disepakati === 'Tidak' ? '<span class="chip bad">ditunda</span>' : '<span class="chip">belum dibahas</span>'}</td></tr>`).join('')}
   </table></div>
-  ${P.length ? `<details style="margin-top:8px"><summary class="muted" style="font-size:13px">Riwayat laporan (${P.length})</summary><div class="scroll"><table class="tbl"><tr><th>Tanggal</th><th class="n">Kumulatif</th><th>Sumber</th></tr>
-    ${[...P].reverse().map(x => `<tr><td>${fmt(x.tgl)}</td><td class="n">${pc(x.ak)}</td><td><small>${isJanji(x) ? 'Janji ' + esc(x.kode) + (x.tk != null ? ' (target ' + pc(x.tk) + ')' : '') : 'Update progress'}${x._by ? ' · ' + esc(x._by) : ''}${x.catatan ? ' · ' + esc(x.catatan) : ''}</small></td></tr>`).join('')}</table></div></details>` : ''}
+  ${P.length ? `<details style="margin-top:8px"${UI.rwBuka ? ' open' : ''} data-rw><summary class="muted" style="font-size:13px">Riwayat laporan (${P.length}) · bisa diubah / dihapus bila salah</summary><div class="scroll"><table class="tbl"><tr><th>Tanggal</th><th class="n">Kumulatif</th><th>Sumber</th><th></th></tr>
+    ${[...P].reverse().map(x => `<tr><td>${fmt(x.tgl)}</td><td class="n">${pc(x.ak)}</td><td><small>${isJanji(x) ? 'Janji ' + esc(x.kode) + (x.tk != null ? ' (target ' + pc(x.tk) + ')' : '') : 'Update progress'}${x._by ? ' · ' + esc(x._by) : ''}${x.catatan ? ' · ' + esc(x.catatan) : ''}</small></td>
+      <td class="rw-act">${RO ? '' : isJanji(x) ? `<button type="button" class="btn sm" data-act="log-goto" data-tgl="${esc(x.tgl)}" data-kode="${esc(x.kode)}" title="Janji diubah di halaman Harian">Buka di Harian</button>`
+        : `<button type="button" class="btn sm" data-act="upd-ubah" data-id="${esc(x.id)}" data-kode="${esc(t.kode)}">Ubah</button><button type="button" class="btn sm danger" data-act="upd-hapus" data-id="${esc(x.id)}" data-kode="${esc(t.kode)}">Hapus</button>`}</td></tr>`).join('')}</table></div></details>` : ''}
   <div class="dlg-act"><button type="button" class="btn" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button><span class="sp"></span><button value="cancel" class="btn">Tutup</button></div>`, null);
 }
 /* update progress tanpa janji: laporan terlambat atau koreksi. Titik masuk ke task paket yang sama di minggu tanggal tsb. */
-function updProg(t, d0) {
-  const pp = ppOf(t), d = d0 || tgl();
-  openDlg(`<h3>Update progress paket</h3>
+function updProg(t, d0, x0) {
+  const pp = ppOf(t), d = x0 ? x0.tgl : d0 || tgl();
+  openDlg(`<h3>${x0 ? 'Ubah laporan progress' : 'Update progress paket'}</h3>
   <p style="margin:0 0 6px"><b>${esc(ppNama(pp))}</b><br><small class="muted">Progress saat ini ${pc(ppAt(pp))}${ppLast(pp) ? ' · terakhir ' + fmt(ppLast(pp).tgl) : ''}</small></p>
   <div class="frow"><label class="f">Tanggal kondisi<input type="date" name="tgl" value="${d}" max="${tgl()}" required></label>
-    <label class="f">Progress kumulatif (%)<input type="number" name="ak" min="0" max="100" step="any" inputmode="decimal" required></label></div>
-  <label class="f">Catatan / alasan (wajib bila lebih kecil dari laporan sebelumnya)<input type="text" name="catatan" placeholder="mis. laporan terlambat Sabtu, koreksi hasil opname"></label>
+    <label class="f">Progress kumulatif (%)<input type="number" name="ak" min="0" max="100" step="any" inputmode="decimal" required value="${x0 ? x0.ak : ''}"></label></div>
+  <label class="f">Catatan / alasan (wajib bila lebih kecil dari laporan sebelumnya)<input type="text" name="catatan" placeholder="mis. laporan terlambat Sabtu, koreksi hasil opname" value="${esc(x0?.catatan || '')}"></label>
+  ${x0 ? `<p class="muted" style="font-size:13px">Mengubah laporan ${fmt(x0.tgl)} = ${pc(x0.ak)}${x0._by ? ' oleh ' + esc(x0._by) : ''}. Bila laporan ini memang tidak seharusnya ada, pakai tombol <b>Hapus</b> di riwayat.</p>` : ''}
   <p class="muted" style="font-size:13px">Satu paket = 100%. Isi kondisi kumulatif pada tanggal itu; laporan otomatis masuk ke minggu tanggal tsb.</p>
   <div class="dlg-act"><button value="cancel" class="btn" formnovalidate>Batal</button><button value="save" class="btn pri">Simpan</button></div>`, fd => {
     const tg = fd.get('tgl'), ak = Math.min(100, nOr(fd.get('ak'))), cat = String(fd.get('catatan') || '').trim();
     if (!tg || ak == null) return;
-    const seb = ppAt(pp, tg);
+    const seb = ppPts(pp).filter(y => y !== x0 && y.tgl <= tg).reduce((v, y) => y.ak, 0); // laporan sebelumnya (tanpa laporan yang sedang diubah)
     if (ak < seb && !cat) { toast(`Lebih kecil dari laporan sebelumnya (${pc(seb)}) – isi alasan koreksi`); return; }
     const w = weekOf(tg), tk = ppTasks(pp).find(x => +x.minggu === w) || t;
-    D.daily.push(normDaily({ id: newId(), tgl: tg, kode: tk.kode, tipe: 'upd', target: 'Update progress', tk: ak, ak, catatan: cat, penyebab: '' }));
-    save(); render(); toast(`Progress ${ppNama(pp).slice(0, 40)} per ${fmt(tg)} = ${pc(ak)}`);
+    if (x0) Object.assign(x0, { tgl: tg, kode: tk.kode, tk: ak, ak, catatan: cat });
+    else D.daily.push(normDaily({ id: newId(), tgl: tg, kode: tk.kode, tipe: 'upd', target: 'Update progress', tk: ak, ak, catatan: cat, penyebab: '' }));
+    save(); render(); toast(`${x0 ? 'Laporan diubah' : 'Progress'} ${ppNama(pp).slice(0, 40)} per ${fmt(tg)} = ${pc(ak)}`);
+    UI.rwBuka = true; rantaiDlg(t); UI.rwBuka = false;
   });
 }
 const nextKode = () => 'T-' + String(D.tasks.reduce((m, t) => Math.max(m, +(/(\d+)$/.exec(t.kode) || [0, 0])[1]), 0) + 1).padStart(3, '0');
@@ -441,7 +447,7 @@ function normalize(s) {
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { toast('Gagal menyimpan: ' + e.message); }
 }
-function save() { TLc = null; hitungJanji(); if (RO) { persist(); return; } stamp(); persist(); scheduleSync(); } // SPV: hanya pengaturan perangkat
+function save() { TLc = null; hitungJanji(); if (RO) { persist(); return; } stamp(); PPc = null; persist(); scheduleSync(); } // PPc: urutan titik memakai _u yang baru dicap // SPV: hanya pengaturan perangkat
 
 /* ---------- sinkron tim (Google Sheets via Apps Script, lihat gas/Code.gs) ----------
    Setiap record (task / daily log) diberi _u (waktu ubah) & _by (nama). Perubahan dideteksi dengan
@@ -598,6 +604,7 @@ function terapLebar() {
   if (b) { b.innerHTML = `<svg viewBox="0 0 24 24">${LEBAR_SVG[v]}</svg>`; b.title = `Lebar tampilan: ${LEBAR[v]} (klik untuk ganti)`; b.setAttribute('aria-label', b.title); }
 }
 function render() {
+  PPc = null;
   terapLebar();
   applyJd();
   TLc = null;
@@ -2563,7 +2570,15 @@ document.addEventListener('click', e => {
     case 'tl-manual': { const w = $('#tl-w')?.value; if (w != null) UI.week = w; newTask($('#tl-pick')?.dataset.pek || undefined); break; } // isi dialog diganti form task biasa
     case 'tl-goto': UI.week = el.dataset.w; UI.wPilih = true; if (UI.view === 'komit') render(); break;
     case 'rantai': e.preventDefault(); rantaiDlg(task); break;
-    case 'upd-prog': if ($('#dlg').open) $('#dlg').close(); updProg(task); break;
+    case 'upd-prog': updProg(task); break; // dari dialog paket: isi dialog diganti langsung
+    case 'upd-ubah': { const x = D.daily.find(y => y.id === el.dataset.id); if (!x) break; updProg(task, null, x); break; }
+    case 'upd-hapus': {
+      const x = D.daily.find(y => y.id === el.dataset.id); if (!x) break;
+      if (!confirm(`Hapus laporan progress ${fmt(x.tgl)} = ${pc(x.ak)}?\nProgress paket kembali ke laporan sebelumnya.`)) break;
+      D.daily = D.daily.filter(y => y !== x); save(); render();
+      toast(`Laporan ${fmt(x.tgl)} dihapus · progress paket sekarang ${pc(ppAt(ppOf(task)))}`);
+      UI.rwBuka = true; rantaiDlg(task); UI.rwBuka = false; break;
+    }
     case 'kw': e.preventDefault(); UI.week = el.dataset.v; UI.kTo = ''; UI.kRgBuka = false; UI.wPilih = true; render(); break;
     case 'k-rg': { if (UI.week === '') UI.week = String(weekOf(tgl())); UI.kRgBuka = true; if (!kRange()) { const n = +UI.week + 3; UI.kTo = String(Math.min(n, D.meta.weeks.at(-1).w)); if (!kRange()) UI.kTo = ''; } UI.wPilih = true; render(); break; }
     case 'lanjut': { const n = lanjutkan(task); if (n) { save(); render(); toast(`${task.kode} dilanjutkan ke W${n.minggu} sebagai ${n.kode} – sepakati di rapat`); } break; }
@@ -2606,7 +2621,7 @@ document.addEventListener('click', e => {
       D.daily.forEach(x => { if (tercapai(x) === 'Tidak' && !wasteL(x).length && saranWaste(x.penyebab)) { x.waste = saranWaste(x.penyebab); n++; } });
       save(); render(); toast(`${n} janji diisi jenis waste dari penyebabnya`); break;
     }
-    case 'log-goto': UI.hTab = ''; UI.harianTgl = el.dataset.tgl; D.settings.hMode = '1'; persist(); UI.focus = `h-${el.dataset.tgl}-${el.dataset.kode}`; render(); break;
+    case 'log-goto': UI.hTab = ''; UI.harianTgl = el.dataset.tgl; D.settings.hMode = '1'; persist(); UI.focus = `h-${el.dataset.tgl}-${el.dataset.kode}`; if ($('#dlg').open) $('#dlg').close(); if (location.hash !== '#harian') location.hash = 'harian'; else render(); break;
     case 'pdf-log': openDlg(pdfLogForm(), fd => printLog({ from: fd.get('from'), to: fd.get('to'), peny: fd.get('peny') || '', dis: fd.get('dis') || '', pic: fd.get('pic') || '', waste: fd.get('waste') || '', q: String(fd.get('q') || '').trim(), all: fd.has('all'), grp: fd.get('grp') })); break;
     case 'hmode': D.settings.hMode = el.dataset.v; persist(); render(); break; // per perangkat, tidak disinkron
     case 'jr-add': {
