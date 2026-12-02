@@ -84,29 +84,118 @@ function weekOf(iso) {
 const weekObj = w => D.meta.weeks.find(x => x.w === +w);
 
 /* ---------- logika LPS (setara rumus Excel) ---------- */
-/* Daily Log = rumus tblDaily. Bobot & % tercapai dalam persen (Excel: pecahan).
-   Kontribusi = bobot × % tercapai; progress kumulatif = MIN(100, Σ kontribusi tanggal sebelumnya + kontribusi hari ini) */
+/* ---------- PROGRESS KUMULATIF PER PAKET PEKERJAAN (v52) ----------
+   Paket pekerjaan (pp) = 1 aktivitas Timeline Schedule atau 1 pekerjaan manual = 100%.
+   Progress dicatat sebagai TITIK KUMULATIF bertanggal di Daily Log: tk = target kumulatif akhir hari (pagi),
+   ak = aktual kumulatif (sore). Baris tipe 'upd' = update progress tanpa janji (laporan terlambat / koreksi).
+   Task mingguan = potongan paket: progress awal minggu (otomatis) → target akhir minggu (t.tgt).
+   Laporan bertanggal otomatis masuk ke minggunya; tidak ada lagi porsi / progress per task yang mulai dari 0.
+   bobot & capaian baris janji = turunan (kenaikan target & % tercapai) agar PPC harian, log & laporan lama tetap jalan. */
 const nOr = v => v === null || v === undefined || v === '' || isNaN(v) ? null : +v;
 const r6 = v => Math.round(v * 1e6) / 1e6;
-const kontrib = x => nOr(x.bobot) == null || nOr(x.capaian) == null ? 0 : r6(x.bobot * x.capaian / 100);
-const progKemarin = x => r6(D.daily.reduce((s, y) => y.kode === x.kode && y.tgl < x.tgl ? s + kontrib(y) : s, 0));
-// Beberapa janji untuk task yang sama di hari yang sama: janji sebelumnya (urut id, sama di semua perangkat) ikut dihitung
-const samaHari = x => D.daily.filter(y => y !== x && y.kode === x.kode && y.tgl === x.tgl && String(y.id) < String(x.id));
-const progSebelum = x => r6(progKemarin(x) + samaHari(x).reduce((s, y) => s + kontrib(y), 0));
-const sisaTask = x => r6(100 - progKemarin(x) - samaHari(x).reduce((s, y) => s + (nOr(y.bobot) || 0), 0)); // untuk cek bobot
-const progKum = x => Math.min(100, r6(progSebelum(x) + kontrib(x)));
-/* sisa bobot yang belum direncanakan = 100 − progress − bobot janji yang belum dilaporkan */
-const belumLapor = kode => r6(D.daily.reduce((s, y) => y.kode === kode && nOr(y.capaian) == null ? s + (nOr(y.bobot) || 0) : s, 0));
-const sisaRencana = kode => Math.max(0, r6(100 - (prog(kode) || 0) - belumLapor(kode)));
-/* Isian sore = actual progress hari ini (% dari task). Disimpan sebagai capaian = actual ÷ bobot (sama dgn "% Tercapai Harian" Excel) */
-const aktual = x => nOr(x.bobot) == null || nOr(x.capaian) == null ? null : r6(x.bobot * x.capaian / 100);
-const tercapai = x => nOr(x.capaian) == null ? '' : x.capaian >= 100 ? 'Ya' : 'Tidak';
-const pc = v => v == null ? '–' : (Math.round(v * 10) / 10) + '%';
-/* = MAXIFS(tblDaily[Progress Kumulatif], tblDaily[Kode Task], kode) */
+const r2 = v => Math.round(v * 100) / 100;
+const isJanji = x => x.tipe !== 'upd';
+const JD = () => D.daily.filter(isJanji);
+const ppOf = t => !t ? '' : t.pp || (t.bl ? 'tl:' + t.bl : 'tk:' + rootOf(t));
+let PPc = null; // indeks: kode → task, paket → titik terurut (dibuat ulang setiap simpan / render)
+function ppIdx() {
+  if (PPc) return PPc;
+  const T = new Map(D.tasks.map(t => [t.kode, t])), P = new Map();
+  for (const x of D.daily) {
+    if (x.ak == null) continue;
+    const k = ppOf(T.get(x.kode)); if (!k) continue;
+    if (!P.has(k)) P.set(k, []);
+    P.get(k).push(x);
+  }
+  for (const a of P.values()) a.sort((p, q) => p.tgl.localeCompare(q.tgl) || String(p.id).localeCompare(String(q.id)));
+  return (PPc = { T, P });
+}
+const taskOf = kode => ppIdx().T.get(kode);
+const ppPts = pp => ppIdx().P.get(pp) || [];
+// progress kumulatif paket per tanggal d (titik terakhir s/d d; tanpa d = terbaru). Titik terakhir menang, jadi koreksi turun tetap bisa.
+const ppAt = (pp, d) => { let v = 0; for (const x of ppPts(pp)) { if (d && x.tgl > d) break; v = x.ak; } return v; };
+const ppBefore = (pp, d) => ppAt(pp, addDays(d, -1));
+const ppLast = pp => ppPts(pp).at(-1) || null;
+const ppNama = pp => { if (pp.startsWith('tl:')) { const a = tlById(pp.slice(3)); if (a) return a.nama + (a.lok ? ' · ' + a.lok : ''); }
+  const t = D.tasks.filter(x => ppOf(x) === pp).sort((a, b) => a.minggu - b.minggu)[0]; return t ? t.uraian.replace(LJ_RE, '') : pp; };
+const ppTasks = pp => D.tasks.filter(x => ppOf(x) === pp).sort((a, b) => a.minggu - b.minggu || a.kode.localeCompare(b.kode));
+// task mingguan: awal = progress sebelum minggu dimulai; akhir = progress di akhir minggu (atau hari ini bila minggu berjalan)
+const tAwal = t => { const o = weekObj(t.minggu); return o ? ppBefore(ppOf(t), o.start) : 0; };
+const tAkhir = t => { const o = weekObj(t.minggu); return ppAt(ppOf(t), o && o.end < tgl() ? o.end : tgl()); };
+const tTgt = t => nOr(t.tgt) ?? 100;
+/* capaian task minggu itu (%) = kenaikan aktual ÷ kenaikan target; 100 = target akhir minggu tercapai (FINISH) */
 function prog(kode) {
-  let m = null;
-  for (const x of D.daily) if (x.kode === kode) m = Math.max(m ?? 0, progKum(x));
-  return m;
+  const t = taskOf(kode); if (!t) return null;
+  const a = tAwal(t), z = tAkhir(t), g = tTgt(t);
+  if (z >= g) return 100;
+  return g > a ? Math.max(0, Math.min(100, r2((z - a) / (g - a) * 100))) : 0;
+}
+// janji harian: progress paket sebelum hari janji (semua janji di hari yang sama dibandingkan dengan awal hari)
+const jB = x => ppBefore(ppOf(taskOf(x.kode)), x.tgl);
+function hitungJanji() { // bobot = kenaikan target hari itu; capaian = kenaikan aktual ÷ kenaikan target (%)
+  PPc = null;
+  for (const x of D.daily) {
+    if (x.tk == null) continue;
+    const b = jB(x), nt = r6(x.tk - b);
+    x.bobot = nt;
+    x.capaian = x.ak == null ? null : nt > 0 ? r2((x.ak - b) / nt * 100) : (x.ak >= x.tk ? 100 : 0);
+  }
+}
+const aktual = x => x.ak == null ? null : r6(x.ak - jB(x)); // kenaikan aktual hari itu (poin %)
+const tercapai = x => !isJanji(x) || nOr(x.capaian) == null ? '' : x.capaian >= 100 ? 'Ya' : 'Tidak';
+const pc = v => v == null ? '–' : (Math.round(v * 10) / 10) + '%';
+const progKum = x => x.ak ?? null; // progress kumulatif paket setelah janji ini
+/* target kumulatif bawaan untuk minggu w: rencana linear aktivitas timeline s/d akhir minggu (minimal progress saat ini) */
+function tgtDefault(pp, w, selesai) {
+  const o = weekObj(w), now = ppAt(pp);
+  if (!o) return 100;
+  const a = pp.startsWith('tl:') ? tlById(pp.slice(3)) : null;
+  let v = 100;
+  if (a && a.mulai && a.selesai) v = a.selesai <= o.end ? 100 : a.mulai > o.end ? 0 : Math.round((days(a.mulai, o.end) + 1) / (days(a.mulai, a.selesai) + 1) * 100);
+  else if (selesai && selesai > o.end) v = Math.min(100, Math.max(now, now + 25)); // pekerjaan manual yang belum selesai minggu ini
+  v = Math.min(100, v);
+  if (v <= now && now < 100) { // rencana linear sudah terlewati: bagi sisa ke minggu tersisa s/d jadwal selesai (minimal 1 minggu)
+    const sel = a?.selesai || selesai, sisaW = sel && sel > o.start ? Math.max(1, Math.ceil((days(o.start, sel) + 1) / 7)) : 1;
+    v = Math.min(100, Math.round(now + (100 - now) / sisaW));
+  }
+  return Math.max(v, now);
+}
+
+/* ---------- MIGRASI v52: model lama (bobot/capaian = % dari task mingguan, porsi rantai) → titik kumulatif paket ----------
+   Angka "progress total" yang sudah dilihat tim tidak berubah. Kolom lama (porsi/induk) dibiarkan. */
+function migrasiV52() {
+  const lama = D.daily.filter(x => x.tk == null && x.ak == null && x.tipe !== 'upd' && nOr(x.bobot) != null);
+  const tBaru = D.tasks.filter(t => t.tgt == null || !t.pp);
+  if (!lama.length && !tBaru.length) return 0;
+  const kontribL = x => nOr(x.bobot) == null || nOr(x.capaian) == null ? 0 : r6(x.bobot * x.capaian / 100);
+  const rowsOf = {}; D.daily.forEach(x => { (rowsOf[x.kode] ||= []).push(x); });
+  const sebelumL = x => r6((rowsOf[x.kode] || []).reduce((s, y) => s + (y !== x && (y.tgl < x.tgl || (y.tgl === x.tgl && String(y.id) < String(x.id))) ? kontribL(y) : 0), 0));
+  const progL = kode => (rowsOf[kode] || []).reduce((m, x) => Math.max(m, Math.min(100, r6(sebelumL(x) + kontribL(x)))), 0);
+  // rantai lama: task awal + lanjutan; porsi kosong = task pertama 100%, lanjutan = sisa task sebelumnya
+  const rantaiL = {}; D.tasks.forEach(t => { (rantaiL[rootOf(t)] ||= []).push(t); });
+  const blRantai = {}; // aktivitas timeline yang dipakai beberapa rantai terpisah: rantai terbaru jadi paket timeline
+  for (const [root, M] of Object.entries(rantaiL)) { const bl = M.find(x => x.bl)?.bl; if (!bl) continue; const w = Math.max(...M.map(x => +x.minggu)); if (!blRantai[bl] || w > blRantai[bl].w) blRantai[bl] = { root, w }; }
+  let n = 0;
+  for (const [root, M0] of Object.entries(rantaiL)) {
+    const M = M0.sort((a, b) => a.minggu - b.minggu || a.kode.localeCompare(b.kode));
+    const bl = M.find(x => x.bl)?.bl, pp = bl && blRantai[bl]?.root === root ? 'tl:' + bl : 'tk:' + root;
+    const pr = M.map(x => progL(x.kode)), lj = M.map(x => LJ_K.test(x.uraian || '')), eff = [];
+    const awal = Math.max(0, 100 - M.reduce((s, x, i) => s + (i && !lj[i] && nOr(x.porsi) != null ? +x.porsi : 0), 0));
+    M.forEach((x, i) => { eff[i] = nOr(x.porsi) ?? (i ? r6(eff[i - 1] * (100 - pr[i - 1]) / 100) : awal); });
+    let base = 0;
+    M.forEach((t, i) => {
+      if (!t.pp) { t.pp = pp; n++; }
+      if (t.tgt == null) { t.tgt = r2(Math.min(100, base + eff[i])); n++; }
+      for (const x of rowsOf[t.kode] || []) {
+        if (x.tk != null || x.ak != null || x.tipe === 'upd' || nOr(x.bobot) == null) continue;
+        x.tk = r2(Math.min(100, base + eff[i] * (sebelumL(x) + x.bobot) / 100));
+        x.ak = nOr(x.capaian) == null ? null : r2(Math.min(100, base + eff[i] * Math.min(100, sebelumL(x) + kontribL(x)) / 100));
+        n++;
+      }
+      base = r6(base + eff[i] * pr[i] / 100);
+    });
+  }
+  return n;
 }
 // status kendala: OK / Pending (ada issue) / Cek (belum dicek – default saat task disepakati, wajib dibahas di Make Ready)
 const stK = t => KK.some(k => t.k[k].st !== 'OK') ? 'PENDING' : 'READY';
@@ -149,7 +238,7 @@ function issueList(w = UI.week, w2 = '') {
   return out.sort((a, b) => (a.c.target || '9999') < (b.c.target || '9999') ? -1 : 1);
 }
 function ppcDay(date) {
-  const rows = D.daily.filter(x => x.tgl === date);
+  const rows = JD().filter(x => x.tgl === date);
   const ya = rows.filter(x => tercapai(x) === 'Ya').length, lap = rows.filter(x => tercapai(x));
   return { n: rows.length, ya, tidak: rows.filter(x => tercapai(x) === 'Tidak').length, ppc: rows.length ? ya / rows.length : null,
     rata: lap.length ? lap.reduce((s, x) => s + Math.min(100, +x.capaian), 0) / lap.length / 100 : null }; // rata-rata % tercapai
@@ -157,7 +246,7 @@ function ppcDay(date) {
 /* PPC janji = sheet "PPC Harian" bag. 2 (PPC MINGGUAN): tercapai ÷ dijanjikan dari Daily Log.
    Janji bertanggal setelah tanggal update belum dihitung (direncanakan, belum waktunya). */
 function ppcJanji(w) {
-  const rows = D.daily.filter(x => x.tgl <= tgl() && (w === '' || weekOf(x.tgl) === +w));
+  const rows = JD().filter(x => x.tgl <= tgl() && (w === '' || weekOf(x.tgl) === +w));
   const ya = rows.filter(x => tercapai(x) === 'Ya').length;
   return { n: rows.length, ya, ppc: rows.length ? ya / rows.length : null };
 }
@@ -177,36 +266,44 @@ function rootOf(t, seen = {}) {
   if (m && !seen[t.kode]) { const p = D.tasks.find(x => x.kode === m[1]); if (p) { seen[t.kode] = 1; return rootOf(p, seen); } }
   return t.kode;
 }
-function rantai(t) {
-  const root = rootOf(t), M = D.tasks.filter(x => rootOf(x) === root).sort((a, b) => a.minggu - b.minggu || a.kode.localeCompare(b.kode));
-  if (M.length < 2 && t.porsi == null) return null;
-  const eff = [], pr = M.map(x => prog(x.kode) || 0);
-  const lj = M.map(x => LJ_K.test(x.uraian || '')); // lanjutan = sisa porsi task sebelumnya (bukan cakupan baru)
-  // task pertama tanpa porsi = sisa setelah task mingguan lain yang direncanakan manual (bukan lanjutan)
-  const awal = Math.max(0, 100 - M.reduce((s, x, i) => s + (i && !lj[i] && x.porsi != null ? x.porsi : 0), 0));
-  M.forEach((x, i) => { eff[i] = x.porsi ?? (i ? r6(eff[i - 1] * (100 - pr[i - 1]) / 100) : awal); });
-  const total = Math.min(100, r6(M.reduce((s, x, i) => s + eff[i] * pr[i] / 100, 0)));
-  return { root, M, eff, pr, total, sum: r6(eff.reduce((a, b, i) => a + (lj[i] ? 0 : b), 0)), idx: M.indexOf(t) };
-}
-const porsiEff = t => { const r = rantai(t); return r ? r.eff[r.idx] : (t.porsi ?? 100); };
-// chip progres: mingguan (task ini) + total (rantai)
+// riwayat paket pekerjaan: semua task mingguan paket yang sama + progress kumulatif terbaru
+function rantai(t) { const pp = ppOf(t), M = ppTasks(pp); return { pp, M, idx: M.indexOf(t), total: ppAt(pp), root: pp }; }
+// chip progres: capaian minggu ini + progress kumulatif paket terhadap target akhir minggu
 function progChips(t) {
-  const p = prog(t.kode) || 0, r = rantai(t);
-  return `<span class="chip ${p >= 100 ? 'info' : p ? 'prog' : ''}">Mingguan ${pc(p)}</span>${r ? `<a href="#" class="chip ${r.total >= 100 ? 'info' : 'warn'}" data-act="rantai" data-kode="${esc(t.kode)}" title="Lihat riwayat pekerjaan total per minggu">Total ${pc(r.total)} · minggu ${r.idx + 1}/${r.M.length} · porsi ${pc(r.eff[r.idx])}</a>` : ''}`;
+  const p = prog(t.kode) || 0, z = tAkhir(t), g = tTgt(t);
+  return `<span class="chip ${p >= 100 ? 'info' : p ? 'prog' : ''}" title="Kenaikan aktual ÷ kenaikan target minggu ini">Minggu ini ${pc(p)}</span><a href="#" class="chip ${z >= 100 ? 'info' : z >= g ? 'ok' : 'warn'}" data-act="rantai" data-kode="${esc(t.kode)}" title="Riwayat & update progress paket">Paket ${pc(z)} · target W${t.minggu} ${pc(g)}</a>`;
 }
 function rantaiDlg(t) {
-  const r = rantai(t);
-  if (!r) return;
-  const root = D.tasks.find(x => x.kode === r.root) || r.M[0];
-  openDlg(`<h3>Pekerjaan total · ${esc(r.root)}</h3>
-  <p style="margin:0 0 6px"><b>${esc(root.uraian.replace(LJ_RE, ''))}</b><br><small class="muted">${esc([root.pekerjaan, root.lokasi, root.pic && 'PIC ' + root.pic].filter(Boolean).join(' · '))}</small></p>
-  <div class="bar-h" style="margin:6px 0"><i style="width:${r.total}%"></i></div>
-  <p class="muted" style="font-size:13px;margin-top:0">Progres total <b>${pc(r.total)}</b> dari ${r.M.length} task mingguan · porsi direncanakan ${pc(r.sum)}${r.sum > 100.5 ? ' <b style="color:var(--bad)">(lebih dari 100% – periksa porsi)</b>' : r.sum < 99.5 ? ' (sisa belum direncanakan)' : ''}</p>
-  <div class="scroll"><table class="tbl"><tr><th>Minggu</th><th>Task</th><th class="n">Porsi</th><th class="n">Mingguan</th><th class="n">Kontribusi</th><th>Status</th></tr>
-  ${r.M.map((x, i) => `<tr${x === t ? ' style="font-weight:600"' : ''}><td>W${x.minggu}</td><td><span class="code">${esc(x.kode)}</span> <small>${esc(x.uraian.replace(LJ_RE, ''))}</small></td><td class="n">${pc(r.eff[i])}${x.porsi == null ? '<small class="muted">*</small>' : ''}</td><td class="n">${pc(r.pr[i])}</td><td class="n">${pc(r6(r.eff[i] * r.pr[i] / 100))}</td><td>${x.disepakati === 'Ya' ? stChip(stP(x) || stK(x)) : x.disepakati === 'Tidak' ? '<span class="chip bad">ditunda</span>' : '<span class="chip">belum dibahas</span>'}</td></tr>`).join('')}
+  const r = rantai(t), P = ppPts(r.pp);
+  openDlg(`<h3>Progress paket pekerjaan</h3>
+  <p style="margin:0 0 6px"><b>${esc(ppNama(r.pp))}</b><br><small class="muted">${esc([t.pekerjaan, t.lokasi, t.pic && 'PIC ' + t.pic].filter(Boolean).join(' · '))}</small></p>
+  <div class="bar-h" style="margin:6px 0"><i style="width:${Math.min(100, r.total)}%"></i></div>
+  <p class="muted" style="font-size:13px;margin-top:0">Progress kumulatif <b>${pc(r.total)}</b>${ppLast(r.pp) ? ` · update terakhir ${fmt(ppLast(r.pp).tgl)}` : ' · belum ada laporan'} · 1 paket = 100%</p>
+  <div class="scroll"><table class="tbl"><tr><th>Minggu</th><th>Task</th><th class="n">Awal</th><th class="n">Target</th><th class="n">Aktual</th><th class="n">Capaian</th><th>Status</th></tr>
+  ${r.M.map(x => `<tr${x === t ? ' style="font-weight:600"' : ''}><td>W${x.minggu}</td><td><span class="code">${esc(x.kode)}</span></td><td class="n">${pc(tAwal(x))}</td><td class="n">${pc(tTgt(x))}</td><td class="n">${pc(tAkhir(x))}</td><td class="n">${pc(prog(x.kode))}</td><td>${x.disepakati === 'Ya' ? stChip(stP(x) || stK(x)) : x.disepakati === 'Tidak' ? '<span class="chip bad">ditunda</span>' : '<span class="chip">belum dibahas</span>'}</td></tr>`).join('')}
   </table></div>
-  <p class="muted" style="font-size:12px">* porsi otomatis (task pertama 100%, lanjutan = sisa task sebelumnya). Ubah porsi di form task bila pekerjaan sudah dibagi per minggu.</p>
-  <div class="dlg-act"><span class="sp"></span><button value="cancel" class="btn">Tutup</button></div>`, null);
+  ${P.length ? `<details style="margin-top:8px"><summary class="muted" style="font-size:13px">Riwayat laporan (${P.length})</summary><div class="scroll"><table class="tbl"><tr><th>Tanggal</th><th class="n">Kumulatif</th><th>Sumber</th></tr>
+    ${[...P].reverse().map(x => `<tr><td>${fmt(x.tgl)}</td><td class="n">${pc(x.ak)}</td><td><small>${isJanji(x) ? 'Janji ' + esc(x.kode) + (x.tk != null ? ' (target ' + pc(x.tk) + ')' : '') : 'Update progress'}${x._by ? ' · ' + esc(x._by) : ''}${x.catatan ? ' · ' + esc(x.catatan) : ''}</small></td></tr>`).join('')}</table></div></details>` : ''}
+  <div class="dlg-act"><button type="button" class="btn" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button><span class="sp"></span><button value="cancel" class="btn">Tutup</button></div>`, null);
+}
+/* update progress tanpa janji: laporan terlambat atau koreksi. Titik masuk ke task paket yang sama di minggu tanggal tsb. */
+function updProg(t, d0) {
+  const pp = ppOf(t), d = d0 || tgl();
+  openDlg(`<h3>Update progress paket</h3>
+  <p style="margin:0 0 6px"><b>${esc(ppNama(pp))}</b><br><small class="muted">Progress saat ini ${pc(ppAt(pp))}${ppLast(pp) ? ' · terakhir ' + fmt(ppLast(pp).tgl) : ''}</small></p>
+  <div class="frow"><label class="f">Tanggal kondisi<input type="date" name="tgl" value="${d}" max="${tgl()}" required></label>
+    <label class="f">Progress kumulatif (%)<input type="number" name="ak" min="0" max="100" step="any" inputmode="decimal" required></label></div>
+  <label class="f">Catatan / alasan (wajib bila lebih kecil dari laporan sebelumnya)<input type="text" name="catatan" placeholder="mis. laporan terlambat Sabtu, koreksi hasil opname"></label>
+  <p class="muted" style="font-size:13px">Satu paket = 100%. Isi kondisi kumulatif pada tanggal itu; laporan otomatis masuk ke minggu tanggal tsb.</p>
+  <div class="dlg-act"><button value="cancel" class="btn" formnovalidate>Batal</button><button value="save" class="btn pri">Simpan</button></div>`, fd => {
+    const tg = fd.get('tgl'), ak = Math.min(100, nOr(fd.get('ak'))), cat = String(fd.get('catatan') || '').trim();
+    if (!tg || ak == null) return;
+    const seb = ppAt(pp, tg);
+    if (ak < seb && !cat) { toast(`Lebih kecil dari laporan sebelumnya (${pc(seb)}) – isi alasan koreksi`); return; }
+    const w = weekOf(tg), tk = ppTasks(pp).find(x => +x.minggu === w) || t;
+    D.daily.push(normDaily({ id: newId(), tgl: tg, kode: tk.kode, tipe: 'upd', target: 'Update progress', tk: ak, ak, catatan: cat, penyebab: '' }));
+    save(); render(); toast(`Progress ${ppNama(pp).slice(0, 40)} per ${fmt(tg)} = ${pc(ak)}`);
+  });
 }
 const nextKode = () => 'T-' + String(D.tasks.reduce((m, t) => Math.max(m, +(/(\d+)$/.exec(t.kode) || [0, 0])[1]), 0) + 1).padStart(3, '0');
 const label = t => `${t.uraian}${t.pic ? ' (' + t.pic + ')' : ''}`;
@@ -250,6 +347,7 @@ function normTask(t) {
   t.minggu = +t.minggu || 0; t.mulai = t.mulai || null; t.selesai = t.selesai || null; t.porsi = nOr(t.porsi);
   t.inLPS = t.inLPS === true || t.inLPS === 'TRUE';
   if (t.bl == null || t.bl === '') delete t.bl; else t.bl = String(t.bl); // id aktivitas Timeline Schedule
+  t.pp = t.pp ? String(t.pp) : ''; t.tgt = nOr(t.tgt); // paket pekerjaan & target progress kumulatif akhir minggu (v52)
   return t;
 }
 /* actual progress mingguan (input manual): aktual = kumulatif proyek s/d minggu w (%) */
@@ -284,6 +382,7 @@ function simpanAktual(fd) {
 function normDaily(x) {
   ['target', 'penyebab', 'catatan', 'masalah', 'tindakan', 'waste'].forEach(f => { x[f] = x[f] ?? ''; });
   x.bobot = nOr(x.bobot); x.capaian = nOr(x.capaian); x.jamHilang = nOr(x.jamHilang); x.orang = nOr(x.orang);
+  x.tk = nOr(x.tk); x.ak = nOr(x.ak); x.tipe = x.tipe || ''; // titik kumulatif paket (v52)
   delete x.tercapai; delete x.progress; // model lama: kini dihitung dari bobot & % tercapai
   return x;
 }
@@ -307,7 +406,7 @@ function normalize(s) {
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { toast('Gagal menyimpan: ' + e.message); }
 }
-function save() { TLc = null; if (RO) { persist(); return; } stamp(); persist(); scheduleSync(); } // SPV: hanya pengaturan perangkat
+function save() { TLc = null; hitungJanji(); if (RO) { persist(); return; } stamp(); persist(); scheduleSync(); } // SPV: hanya pengaturan perangkat
 
 /* ---------- sinkron tim (Google Sheets via Apps Script, lihat gas/Code.gs) ----------
    Setiap record (task / daily log) diberi _u (waktu ubah) & _by (nama). Perubahan dideteksi dengan
@@ -315,7 +414,7 @@ function save() { TLc = null; if (RO) { persist(); return; } stamp(); persist();
 const TBL = { tasks: 'kode', daily: 'id', progress: 'w', manpower: 'id', dokumen: 'id', tlEdit: 'id', jdEdit: 'id' };
 const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
   : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}' : JSON.stringify(v ?? null);
-const recHash = r => { const { _u, _by, ...rest } = r; return canon(rest); };
+const recHash = r => { const { _u, _by, ...rest } = r; if (rest.tk != null) { delete rest.bobot; delete rest.capaian; } return canon(rest); };
 const syncOn = () => !!(D.sync.url && D.sync.key);
 let syncing = false, syncTimer = null;
 const newId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); // unik antar perangkat
@@ -349,6 +448,8 @@ function applyRemote(res, force) {
     if (t === 'tasks' && !del && !('induk' in r) && i >= 0) { r.induk = arr[i].induk; r.porsi = arr[i].porsi; } // Code.gs lama: kolom rantai belum ada
     if (t === 'daily' && !del && !('masalah' in r) && i >= 0) { r.masalah = arr[i].masalah; r.tindakan = arr[i].tindakan; } // Code.gs lama: kolom log masalah belum ada
     if (t === 'daily' && !del && !('waste' in r) && i >= 0) { r.waste = arr[i].waste; r.jamHilang = arr[i].jamHilang; r.orang = arr[i].orang; } // Code.gs lama: kolom TIMWOODS belum ada
+    if (t === 'tasks' && !del && !('tgt' in r) && i >= 0) { r.pp = arr[i].pp; r.tgt = arr[i].tgt; oldGas = true; } // Code.gs lama: kolom v52 belum ada
+    if (t === 'daily' && !del && !('ak' in r) && i >= 0) { r.tk = arr[i].tk; r.ak = arr[i].ak; r.tipe = arr[i].tipe; oldGas = true; }
     if (t === 'tasks' && !del && !('prio' in r)) { PRIO_T.forEach(f => { r[f] = i >= 0 ? arr[i][f] : ''; }); oldGas = true; }
     if (del) { if (i >= 0) { arr.splice(i, 1); n++; } delete S.h[id]; }
     else {
@@ -391,7 +492,8 @@ async function syncNow(manual) {
     changed += applyRemote(master(await post(body)), false);
     for (const id in sent) { const l = localRec(id); if (!l || l.r._u === sent[id]) delete S.dirty[id]; }
     S.lastOk = new Date().toISOString(); S.error = '';
-    if (oldGas && !syncNow.warned) { syncNow.warned = true; toast('Prioritas & actual progress belum ikut tersinkron: perbarui Code.gs di Google (lihat gas/README.md)'); }
+    if (changed) { migrasiV52(); hitungJanji(); stamp(); persist(); }
+    if (oldGas && !syncNow.warned) { syncNow.warned = true; toast('Progress kumulatif belum ikut tersinkron: tempel Code.gs terbaru di Google & deploy ulang (lihat gas/README.md)'); }
     if (manual) toast(changed ? `Sinkron selesai · ${changed} perubahan dari tim` : 'Sinkron selesai');
   } catch (e) {
     S.error = e.message;
@@ -416,6 +518,7 @@ async function load() {
   try { D = JSON.parse(localStorage.getItem(KEY)); } catch (e) { D = null; }
   if (!D) D = normalize(await fetchSeed().catch(() => blank())); // hosting publik: tanpa seed.json
   else normalize(D);
+  migrasiV52(); hitungJanji();
   stamp(); persist();
 }
 
@@ -623,7 +726,7 @@ function vJadwal() {
         if (!A.length) return `<div class="bar" style="margin:8px 0 0"><button class="btn sm" data-act="task-new" data-pek="${esc(p.nama)}">+ Task komitmen</button><button class="btn sm" data-act="jd-ubah" data-pek="${esc(p.nama)}">✎ Ubah tanggal</button></div>`;
         return `<details class="tl-jd" data-pek="${esc(p.nama)}"${UI.jdBuka[p.nama] ? ' open' : ''}><summary>Aktivitas timeline${look === 'all' ? '' : ' di lookahead'}: ${Av.length}${Av.length < A.length ? ` dari ${A.length}` : ''} · <span class="chip ${kos.length ? 'warn' : 'ok'}">${kos.length} belum jadi task</span></summary>
           ${Av.map(a => { const ts = tlTasks(a), w = tlWeekFor(a), ada = tlTasks(a, w).length;
-            return `<div class="tl-r"><span><b>${esc(a.nama)}</b>${tlSt(a)}${ts.length ? ` <span class="chip ok">task: ${ts.map(t => esc(t.kode) + ' W' + t.minggu).join(', ')}</span>` : ''}<small>${tlInfo(a)}</small></span>
+            return `<div class="tl-r"><span><b>${esc(a.nama)}</b>${tlSt(a)}${ppLast('tl:' + a.id) ? ` <span class="chip ${ppAt('tl:' + a.id) >= 100 ? 'info' : 'prog'}">progress ${pc(ppAt('tl:' + a.id))}</span>` : ''}${ts.length ? ` <span class="chip ok">task: ${ts.map(t => esc(t.kode) + ' W' + t.minggu).join(', ')}</span>` : ''}<small>${tlInfo(a)}</small></span>
               <span class="tl-b"><button class="btn sm" data-act="tl-ubah" data-id="${esc(a.id)}" title="Ubah tanggal aktivitas timeline" aria-label="Ubah tanggal">✎</button>${ada ? '' : `<button class="btn sm" data-act="tl-add" data-id="${esc(a.id)}" data-w="${w}" title="Jadikan task komitmen W${w}">+ Task W${w}</button>`}</span></div>`; }).join('') || '<p class="muted" style="font-size:13px">Tidak ada aktivitas di rentang lookahead ini.</p>'}
         </details>
         <div class="bar" style="margin:8px 0 0"><button class="btn sm pri" data-act="tl-pick" data-pek="${esc(p.nama)}" data-w="${tlWeekFor(kos[0] || Av[0] || A[0])}">+ Task dari timeline…</button><button class="btn sm" data-act="task-new" data-pek="${esc(p.nama)}">+ Task manual</button><button class="btn sm" data-act="jd-ubah" data-pek="${esc(p.nama)}">✎ Ubah tanggal</button></div>`; })()}
@@ -760,7 +863,8 @@ function tlBuat(ids, w) {
     if (!a || tlTasks(a, w).length) return;
     const t = normTask({ kode: nextKode(), minggu: +w, disiplin: a.dis, pekerjaan: a.pek || '', area: D.areas.includes(a.area) ? a.area : '', uraian: a.nama,
       lokasi: a.lok || '', pic: '', mulai: a.mulai > o.start ? a.mulai : o.start, selesai: a.selesai < o.end ? a.selesai : o.end,
-      disepakati: '', alasan: '', inLPS: false, k: blankK(), catatanKendala: '', penyebabTerlambat: '', prio: '', koord: '', followup: '', bl: String(a.id) });
+      disepakati: '', alasan: '', inLPS: false, k: blankK(), catatanKendala: '', penyebabTerlambat: '', prio: '', koord: '', followup: '', bl: String(a.id),
+      pp: 'tl:' + a.id, tgt: tgtDefault('tl:' + a.id, +w) });
     D.tasks.push(t); baru.push(t);
   });
   save(); toast(`${baru.length} task dibuat dari timeline untuk W${w}`);
@@ -780,16 +884,15 @@ function msCard() {
 /* LANJUTKAN KE MINGGU DEPAN: task disepakati yang belum FINISH (atau ditunda) dibuat ulang di minggu berikutnya.
    Task lama tetap di minggunya (PPC minggu itu tetap jujur); task baru = sisa pekerjaan, status disepakati dikosongkan untuk rapat. */
 const LJ_RE = /\s*\(lanjutan T-[^)]*\)$/;
-const lanjutanDari = t => D.tasks.find(x => +x.minggu === +t.minggu + 1 && x.uraian.includes(`(lanjutan ${t.kode}`));
+const lanjutanDari = t => D.tasks.find(x => +x.minggu === +t.minggu + 1 && ppOf(x) === ppOf(t));
 const perluLanjut = t => !!weekObj(+t.minggu + 1) && +t.minggu <= weekOf(tgl()) && !lanjutanDari(t)
-  && ((t.disepakati === 'Ya' && (prog(t.kode) || 0) < 100) || t.disepakati === 'Tidak');
+  && ppAt(ppOf(t)) < 100 && (t.disepakati === 'Ya' || t.disepakati === 'Tidak'); // paket belum 100% → minggu depan perlu task
 function lanjutkan(t) {
-  const w = +t.minggu + 1, wo = weekObj(w), p = prog(t.kode) || 0, pe = porsiEff(t);
+  const w = +t.minggu + 1, wo = weekObj(w), pp = ppOf(t);
   if (!wo) return null;
   const n = normTask({ ...JSON.parse(JSON.stringify(t)), kode: nextKode(), minggu: w, disepakati: '', alasan: '', inLPS: false, penyebabTerlambat: '', followup: '',
-    uraian: `${t.uraian.replace(LJ_RE, '')} (lanjutan ${t.kode}${p ? `, s/d ${r1(p)}%` : ''})`,
-    mulai: wo.start, selesai: !t.selesai || t.selesai < wo.start || t.selesai > wo.end ? wo.end : t.selesai,
-    induk: rootOf(t), porsi: r1(pe * (100 - Math.min(100, p)) / 100) });
+    uraian: t.uraian.replace(LJ_RE, ''), pp, tgt: tgtDefault(pp, w, t.selesai), induk: rootOf(t), porsi: null, k: blankK(),
+    mulai: wo.start, selesai: !t.selesai || t.selesai < wo.start || t.selesai > wo.end ? wo.end : t.selesai });
   delete n._u; delete n._by; delete n._rev;
   D.tasks.push(n);
   return n;
@@ -824,7 +927,7 @@ function vKomit() {
   ${!rg && UI.week !== '' && +UI.week <= cw ? (() => { const w = +UI.week, S = D.tasks.filter(t => +t.minggu === w && t.disepakati === 'Ya'), fin = S.filter(t => (prog(t.kode) || 0) >= 100), P = ppcWeek(w);
     return `<div class="card" style="padding:10px 12px"><b>${w === cw ? `Progres W${w} (berjalan)` : `Hasil W${w}`}</b>: ${S.length} disepakati · <b>${fin.length} selesai 100%</b> · ${S.length - fin.length} belum · PPC (Finish ÷ Final) <b>${pct(P.ppc)}</b>
       ${S.length ? `<div class="bar-h" style="margin-top:6px"><i style="width:${fin.length / S.length * 100}%"></i></div>` : ''}</div>`; })() : ''}
-  ${lj.length ? `<div class="fu" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${lj.length} task W${UI.week}</b> belum selesai / ditunda dan belum dilanjutkan ke W${+UI.week + 1}.</span><button class="btn sm" data-act="lanjut-semua" data-w="${UI.week}">Lanjutkan semua ke W${+UI.week + 1}</button></div>` : ''}
+  ${lj.length ? `<div class="fu" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px"><b>${lj.length} paket pekerjaan</b> di W${UI.week} belum 100% dan belum punya task di W${+UI.week + 1}.</span><button class="btn sm" data-act="lanjut-semua" data-w="${UI.week}">Lanjutkan semua ke W${+UI.week + 1}</button></div>` : ''}
   <p class="muted" style="margin-top:-6px">${n} task · ${ya} disepakati${n ? ' (' + pct(ya / n) + ')' : ''}. Pilih <b>Ya</b> saat rapat mingguan untuk task yang sanggup dikerjakan.</p>
   ${gap}
   ${ts.map((t, i) => `${rg && (i === 0 || ts[i - 1].minggu !== t.minggu) ? (() => { const o = weekObj(t.minggu), T = ts.filter(x => x.minggu === t.minggu);
@@ -834,13 +937,14 @@ function vKomit() {
         <div class="sub">${esc(t.pekerjaan)}</div></div>
         <div class="chips">${prioChips(t)}<span class="chip">W${t.minggu}</span><span class="chip">${esc(t.disiplin)}</span></div></div>
       <div class="meta"><span>${esc(t.area)}${t.lokasi ? ' · ' + esc(t.lokasi) : ''}</span><span>PIC ${esc(t.pic || '–')}</span><span>${fmt(t.mulai)} → ${fmt(t.selesai)}${t.mulai && t.selesai ? ' (' + (days(t.mulai, t.selesai) + 1) + ' hr)' : ''}</span>${tlChip(t)}</div>
+      <div class="k-tgt"><span>Paket <b>${pc(tAwal(t))}</b> → target W${t.minggu}</span><input type="number" min="0" max="100" step="any" inputmode="decimal" value="${t.tgt ?? ''}" data-f="task|${esc(t.kode)}|tgt" aria-label="Target progress kumulatif akhir minggu" class="${t.tgt == null ? 'need' : t.tgt < tAwal(t) ? 'over' : ''}"><span>%</span>${tAkhir(t) > tAwal(t) ? `<small class="muted">aktual ${pc(tAkhir(t))}</small>` : ''}</div>
       <div class="bar" style="margin:10px 0 0">
         <span class="seg">
           <button type="button" data-act="sepakat" data-kode="${esc(t.kode)}" data-v="Ya" class="${t.disepakati === 'Ya' ? 'on-ok' : ''}">Disepakati</button>
           <button type="button" data-act="sepakat" data-kode="${esc(t.kode)}" data-v="Tidak" class="${t.disepakati === 'Tidak' ? 'on-bad' : ''}">Ditunda</button>
         </span>
         ${t.disepakati === 'Ya' ? stChip(stK(t)) + stChip(stP(t)) + `<a href="#ready" class="r-ptr" data-act="goto-ready" data-kode="${esc(t.kode)}">${belumCek(t).length ? `⚠ ${belumCek(t).length} kendala belum dicek` : 'Make ready'} →</a>` : ''}
-        ${t.disepakati === 'Ya' || rantai(t) ? progChips(t) : ''}
+        ${t.disepakati === 'Ya' || rantai(t).M.length > 1 ? progChips(t) : ''}
         <span style="flex:1"></span>
         ${prioSel(t)}
         ${perluLanjut(t) ? `<button class="btn sm" data-act="lanjut" data-kode="${esc(t.kode)}" title="Buat task lanjutan (sisa pekerjaan) di minggu berikutnya">→ W${+t.minggu + 1}</button>` : ''}
@@ -895,12 +999,12 @@ function taskForm(t, isNew) {
     <label class="f">Rencana mulai<input type="date" name="mulai" value="${esc(t.mulai || '')}"></label>
     <label class="f">Rencana selesai<input type="date" name="selesai" value="${esc(t.selesai || '')}"></label>
   </div>
-  ${(() => { const roots = [...new Set(D.tasks.filter(x => x.kode !== t.kode && +x.minggu < +t.minggu).sort((a, b) => (b.pekerjaan === t.pekerjaan) - (a.pekerjaan === t.pekerjaan) || b.minggu - a.minggu).map(rootOf))].filter(k => k !== t.kode);
-    const cur = t.induk || (rootOf(t) !== t.kode ? rootOf(t) : '');
+  ${(() => { const cur = t.pp || '', L = [...new Set(D.tasks.filter(x => x.kode !== t.kode).map(ppOf))].filter(Boolean).sort((a, b) => ppNama(a).localeCompare(ppNama(b)));
     return `<div class="frow">
-    <label class="f">Bagian dari pekerjaan multi-minggu<select name="induk">${opt('', cur, 'Tidak – selesai dalam minggu ini')}${[...new Set([cur, ...roots].filter(Boolean))].map(k => { const x = D.tasks.find(y => y.kode === k); return opt(k, cur, `${k} · ${x ? (x.uraian.replace(LJ_RE, '').slice(0, 50) + ' (W' + x.minggu + ')') : ''}`); }).join('')}</select></label>
-    <label class="f">Porsi dari pekerjaan total (%)<input type="number" name="porsi" min="0" max="100" step="any" inputmode="decimal" value="${t.porsi ?? ''}" placeholder="kosong = otomatis"></label>
-  </div>`; })()}
+    <label class="f">Paket pekerjaan (1 paket = 100%)<select name="pp">${opt('', cur, 'Otomatis – aktivitas timeline / paket baru')}${[...new Set([cur, ...L].filter(Boolean))].map(k => opt(k, cur, `${ppNama(k).slice(0, 60)} · ${pc(ppAt(k))}`)).join('')}</select></label>
+    <label class="f">Target progress kumulatif akhir minggu (%)<input type="number" name="tgt" min="0" max="100" step="any" inputmode="decimal" value="${t.tgt ?? ''}" placeholder="mis. 60"></label>
+  </div>
+  <p class="muted" style="font-size:12px;margin:-4px 0 8px">Progress dicatat per paket pekerjaan dan berlanjut antar minggu. ${cur ? `Saat ini ${pc(ppAt(cur))}.` : 'Pilih paket yang sama untuk pekerjaan yang berlanjut dari minggu sebelumnya.'}</p>`; })()}
   <div class="frow">
     <label class="f">Disepakati<select name="disepakati">${opt('', t.disepakati, 'Belum dibahas')}${opt('Ya', t.disepakati)}${opt('Tidak', t.disepakati)}</select></label>
     <label class="f">Prioritas<select name="prio">${opt('', t.prio, 'Normal')}${opt('Tinggi', t.prio)}${opt('Urgent', t.prio, 'URGENT')}</select></label>
@@ -936,7 +1040,7 @@ function vReady() {
   ${ts.filter(prioOK).sort((a, b) => byPrio(a, b) || (stK(a) === 'PENDING' ? 0 : 1) - (stK(b) === 'PENDING' ? 0 : 1) || a.kode.localeCompare(b.kode)).map(t => {
     const p = prog(t.kode), sp = stP(t), buka = rBuka(t);
     const kr = KK.filter(k => t.k[k].st !== 'OK'), kSum = !kr.length ? 'Kendala: semua OK' : KK.map(k => t.k[k].st === 'OK' ? '' : `${KAT[k]} ${t.k[k].st === 'Cek' ? 'belum dicek' : 'pending'}`).filter(Boolean).join(' · ');
-    const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h" style="flex:1"><i style="width:${Math.min(p || 0, 100)}%"></i></div><small class="muted">Progress ${p == null ? '0' : p}%${buka ? ' (dari Daily Log)' : ''}</small>${rantai(t) ? progChips(t).replace(/^<span[^>]*>[^<]*<\/span>/, '') : ''}${stK(t) === 'READY' && sp !== 'FINISH' ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
+    const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar" style="flex:1;min-width:120px" title="Progress paket · garis = target akhir minggu"><i style="width:${Math.min(tAkhir(t), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && ppAt(ppOf(t)) < 100 ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
     return `<div class="item${buka ? '' : ' tutup'}" id="r-${esc(t.kode)}">
       <div class="hd lipat" data-act="r-tgl" data-kode="${esc(t.kode)}" role="button" aria-expanded="${buka}"><div><span class="lp">${buka ? '▾' : '▸'}</span> <span class="code">${esc(t.kode)}</span> <span class="ttl">${esc(t.uraian)}</span>
         <div class="sub">${esc(t.pekerjaan)}${buka ? '' : ` · W${t.minggu} · PIC ${esc(t.pic || '–')}`}</div></div>
@@ -971,8 +1075,9 @@ function vReady() {
 
 /* kartu satu janji di dalam header task (Harian) */
 // = kolom Cek di Daily Log
-const cek = (x, t) => !t ? '⚠ Kode tidak ada' : stK(t) !== 'READY' ? '⚠ Task belum READY' : !x.target || x.bobot == null ? '⚠ Isi target & bobot'
-  : x.bobot > sisaTask(x) + 0.01 ? '⚠ Bobot > sisa task' : x.capaian == null ? 'Menunggu laporan sore'
+const cek = (x, t) => !t ? '⚠ Kode tidak ada' : stK(t) !== 'READY' ? '⚠ Task belum READY' : !x.target || x.tk == null ? '⚠ Isi target & target %'
+  : x.tk <= jB(x) ? '⚠ Target % harus di atas progress awal' : x.ak == null ? 'Menunggu laporan sore'
+  : x.ak < jB(x) && !x.catatan ? '⚠ Aktual turun – isi alasan di catatan'
   : tercapai(x) === 'Tidak' && !x.penyebab ? '⚠ Isi penyebab' : tercapai(x) === 'Tidak' && !wasteL(x).length ? '⚠ Isi jenis waste' : 'OK';
 // pilihan TIMWOODS di kartu janji: wajib bila tidak tercapai, opsional ("Ada pemborosan?") bila tercapai
 function wasteBox(x, f, wajib) {
@@ -987,21 +1092,21 @@ function wasteBox(x, f, wajib) {
       ${jamOrang(x) != null ? `<p class="muted" style="font-size:12px;margin:-4px 0 8px">≈ <b>${r1(jamOrang(x))}</b> jam-orang terbuang</p>` : ''}` : ''}</div>`;
 }
 function janjiCard(x, t, no, n) {
-  const c = cek(x, t), f = `daily|${x.id}|`, kem = progKemarin(x), lain = r6(progSebelum(x) - kem);
+  const c = cek(x, t), f = `daily|${x.id}|`, b = jB(x), pp = ppOf(t);
   return `<div class="janji">
     <div class="hd"><b>Janji ${no}${n > 1 ? '/' + n : ''}</b>
       <div class="chips">${stChip(tercapai(x))}<span class="chip ${c === 'OK' ? 'ok' : c.startsWith('⚠') ? 'warn' : ''}">${esc(c)}</span></div></div>
-    <label class="f">Target hari ini (pagi)<input type="text" value="${esc(x.target)}" data-f="${f}target" class="${x.target ? '' : 'need'}"></label>
+    <label class="f">Target hari ini (pagi)<input type="text" value="${esc(x.target)}" data-f="${f}target" class="${x.target ? '' : 'need'}" placeholder="lokasi / volume yang dikerjakan"></label>
       <div class="frow">
-        <label class="f">Bobot target (% dari task, pagi)<input type="number" min="0" max="100" step="any" inputmode="decimal" value="${x.bobot ?? ''}" data-f="${f}bobot" class="${x.bobot == null ? 'need' : x.bobot > sisaTask(x) + 0.01 ? 'over' : ''}"></label>
-        <label class="f">Actual progress hari ini (% dari task, sore)<input type="number" min="0" max="100" step="any" inputmode="decimal" value="${aktual(x) ?? ''}" data-f="${f}aktual" ${x.bobot == null ? 'disabled placeholder="isi bobot dulu"' : ''}></label>
+        <label class="f">Target kumulatif paket akhir hari (%, pagi)<input type="number" min="0" max="100" step="any" inputmode="decimal" value="${x.tk ?? ''}" data-f="${f}tk" class="${x.tk == null ? 'need' : x.tk <= b ? 'over' : ''}" placeholder="> ${pc(b)}"></label>
+        <label class="f">Aktual kumulatif paket (%, sore)<input type="number" min="0" max="100" step="any" inputmode="decimal" value="${x.ak ?? ''}" data-f="${f}ak" ${x.tk == null ? 'disabled placeholder="isi target dulu"' : ''} class="${x.ak != null && x.ak < b ? 'over' : ''}"></label>
       </div>
-      <p class="muted" style="font-size:13px;margin:0 0 8px">${x.capaian == null ? '' : `Tercapai ${pc(x.capaian)} dari target (actual ${pc(aktual(x))} ÷ bobot ${pc(x.bobot)}) · `}Progress s/d kemarin ${pc(kem)}${samaHari(x).length ? ` + janji lain hari ini ${pc(lain)}` : ''} + actual ${pc(kontrib(x))} = <b>kumulatif ${pc(progKum(x))}</b> · sisa task ${pc(Math.max(0, sisaTask(x)))}</p>
+      <p class="muted" style="font-size:13px;margin:0 0 8px">Progress paket sebelum hari ini <b>${pc(b)}</b>${x.tk != null ? ` · target naik +${pc(r2(x.tk - b))}` : ''}${x.ak != null ? ` · aktual naik ${x.ak - b >= 0 ? '+' : ''}${pc(r2(x.ak - b))} → <b>kumulatif ${pc(x.ak)}</b>${x.capaian != null ? ` (tercapai ${pc(x.capaian)})` : ''}` : ''} · target akhir W${t?.minggu ?? '–'} ${t ? pc(tTgt(t)) : '–'}</p>
       ${tercapai(x) === 'Tidak' ? `<label class="f">Penyebab tidak tercapai<select data-f="${f}penyebab" class="${x.penyebab ? '' : 'need'}">${opt('', x.penyebab, '– pilih –')}${D.penyebab.map(p => opt(p, x.penyebab)).join('')}</select></label>
       ${wasteBox(x, f, true)}
       <label class="f">Detail masalah (log)<textarea rows="2" data-f="${f}masalah" placeholder="Apa yang terjadi, di mana, berapa lama, dampaknya">${esc(x.masalah)}</textarea></label>
       <label class="f">Tindak lanjut / rencana perbaikan<input type="text" value="${esc(x.tindakan)}" data-f="${f}tindakan" placeholder="mis. tambah 4 orang besok, minta material dikirim pagi"></label>` : tercapai(x) === 'Ya' ? wasteBox(x, f, false) : ''}
-      <div class="bar" style="margin:0"><input class="grow" type="text" placeholder="Catatan" value="${esc(x.catatan)}" data-f="${f}catatan"><button class="btn sm danger" data-act="daily-del" data-id="${x.id}">Hapus</button></div>
+      <div class="bar" style="margin:0"><input class="grow" type="text" placeholder="Catatan${x.ak != null && x.ak < b ? ' (wajib: alasan koreksi turun)' : ''}" value="${esc(x.catatan)}" data-f="${f}catatan"><button class="btn sm danger" data-act="daily-del" data-id="${x.id}">Hapus</button></div>
   </div>`;
 }
 
@@ -1016,18 +1121,18 @@ function harianHari() {
   return [[a, '']];
 }
 function harianGroups(d) { // 1 header per task komitmen, berisi janji-janjinya pada tanggal d
-  const rows = D.daily.filter(x => x.tgl === d), byKode = Object.fromEntries(D.tasks.map(t => [t.kode, t]));
+  const rows = JD().filter(x => x.tgl === d), byKode = Object.fromEntries(D.tasks.map(t => [t.kode, t]));
   return [...new Set(rows.map(x => x.kode))].filter(k => !UI.fPrio || prioOK(byKode[k])).sort((a, b) => (byKode[a] && byKode[b] ? byPrio(byKode[a], byKode[b]) : 0) || a.localeCompare(b)).map(kode => {
     const t = byKode[kode], js = rows.filter(x => x.kode === kode).sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const lap = js.filter(x => tercapai(x)), ya = js.filter(x => tercapai(x) === 'Ya').length;
-    const pHari = Math.max(...js.map(progKum)), pAwal = progKemarin(js[0]), bobot = r6(js.reduce((s, x) => s + (nOr(x.bobot) || 0), 0));
+    const pAwal = jB(js[0]), lapor = js.filter(x => x.ak != null), pHari = lapor.length ? lapor.at(-1).ak : pAwal, tHari = Math.max(pAwal, ...js.map(x => x.tk ?? 0));
     const warn = js.filter(x => cek(x, t).startsWith('⚠')).length, sp = t ? stP(t) : '';
     return `<div class="item grp" id="h-${esc(d)}-${esc(kode)}">
       <div class="hd"><div><span class="code">${esc(kode)}</span> <span class="ttl">${esc(t?.uraian || '(task tidak ada)')}</span>
         <div class="sub">${esc([t?.pekerjaan, t?.lokasi, t?.pic && 'PIC ' + t.pic].filter(Boolean).join(' · '))}</div></div>
         <div class="chips">${t ? prioChips(t) : ''}<span class="chip">${js.length} janji</span>${lap.length ? `<span class="chip ${ya === js.length ? 'ok' : 'bad'}">${ya}/${js.length} tercapai</span>` : '<span class="chip warn">belum lapor</span>'}${warn ? `<span class="chip warn">⚠ ${warn}</span>` : ''}${stChip(sp)}</div></div>
       <div class="grp-prog"><div class="bar-h"><i style="width:${Math.min(pAwal, 100)}%"></i><i class="today" style="width:${Math.max(0, Math.min(pHari, 100) - Math.min(pAwal, 100))}%"></i></div>
-        <small class="muted">Progress ${pc(pAwal)} → <b>${pc(pHari)}</b> · bobot ${fmt(d)} ${pc(bobot)} · rencana selesai ${fmt(t?.selesai)}</small></div>
+        <small class="muted">Paket ${pc(pAwal)} → <b>${pc(pHari)}</b> · target hari ini ${pc(tHari)} · target akhir W${t?.minggu ?? '–'} ${t ? pc(tTgt(t)) : '–'}</small></div>
       ${js.map((x, i) => janjiCard(x, t, i + 1, js.length)).join('')}
       <div class="bar" style="margin:8px 0 0"><button class="btn sm" data-act="daily-new" data-kode="${esc(kode)}" data-tgl="${d}">+ Janji untuk task ini</button></div>
     </div>`;
@@ -1039,11 +1144,11 @@ function vHarian() {
   const hari = harianHari(), dua = hari.length > 1;
   const d = hari[0][0]; // KPI: hari yang dilaporkan actual-nya
   const P = ppcDay(d), tgt = D.meta.targetPPC;
-  const dates = [...new Set(D.daily.map(x => x.tgl))].filter(x => x <= tgl()).sort().slice(-14);
+  const dates = [...new Set(JD().map(x => x.tgl))].filter(x => x <= tgl()).sort().slice(-14);
   const par = {};
-  D.daily.filter(x => tercapai(x) === 'Tidak').forEach(x => { const k = x.penyebab || '(belum diisi)'; par[k] = (par[k] || 0) + 1; });
+  JD().filter(x => tercapai(x) === 'Tidak').forEach(x => { const k = x.penyebab || '(belum diisi)'; par[k] = (par[k] || 0) + 1; });
   const parL = Object.entries(par).sort((a, b) => b[1] - a[1]), parT = parL.reduce((s, x) => s + x[1], 0);
-  const weeks = [...new Set(D.daily.map(x => weekOf(x.tgl)))].sort((a, b) => a - b);
+  const weeks = [...new Set(JD().map(x => weekOf(x.tgl)))].sort((a, b) => a - b);
 
 
   return `
@@ -1089,14 +1194,14 @@ function vHarian() {
 const lgOpt = () => ({ from: UI.lgFrom || addDays(tgl(), -13), to: UI.lgTo || tgl(), peny: UI.lgPeny, dis: UI.lgDis, pic: UI.lgPic, q: UI.lgQ, all: UI.lgAll, waste: UI.lgWaste });
 function logRows(o) {
   const byK = Object.fromEntries(D.tasks.map(t => [t.kode, t])), q = String(o.q || '').toLowerCase().trim();
-  return D.daily.filter(x => x.tgl >= o.from && x.tgl <= o.to && x.tgl <= tgl())
+  return JD().filter(x => x.tgl >= o.from && x.tgl <= o.to && x.tgl <= tgl())
     .filter(x => tercapai(x) === 'Tidak' || (x.capaian != null && wasteL(x).length) || (o.all && x.capaian == null)) // + janji tercapai yang mencatat pemborosan
     .map(x => ({ x, t: byK[x.kode] }))
     .filter(({ x, t }) => (!o.peny || (x.penyebab || '(belum diisi)') === o.peny) && (!o.dis || t?.disiplin === o.dis) && (!o.pic || (t?.pic || '') === o.pic) && (!o.waste || wasteL(x).includes(o.waste))
       && (!q || [x.kode, t?.uraian, t?.lokasi, t?.pekerjaan, x.target, x.penyebab, x.masalah, x.tindakan, x.catatan, ...wasteL(x).map(k => WASTE[k][0])].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => b.x.tgl.localeCompare(a.x.tgl) || a.x.kode.localeCompare(b.x.kode));
 }
-const logStat = o => { const n = D.daily.filter(x => x.tgl >= o.from && x.tgl <= o.to && x.tgl <= tgl()), lap = n.filter(x => tercapai(x));
+const logStat = o => { const n = JD().filter(x => x.tgl >= o.from && x.tgl <= o.to && x.tgl <= tgl()), lap = n.filter(x => tercapai(x));
   return { n: n.length, tidak: lap.filter(x => tercapai(x) === 'Tidak').length, lap: lap.length, belum: n.length - lap.length }; };
 // TIMWOODS per periode: kejadian & jam-orang (jam-orang dibagi rata bila 1 janji punya >1 waste)
 const wastePar = rows => { const p = {}; rows.forEach(({ x }) => { const L = wasteL(x); L.forEach(k => { const a = p[k] || (p[k] = { n: 0, jo: 0 }); a.n++; a.jo += (jamOrang(x) || 0) / L.length; }); });
@@ -1128,7 +1233,7 @@ function vLog() {
       <div class="hd"><div><span class="code">${esc(x.kode)}</span> <span class="ttl">${esc(t?.uraian || '(task tidak ada)')}</span>
         <div class="sub">${esc([t?.lokasi, t?.disiplin, t?.pic && 'PIC ' + t.pic].filter(Boolean).join(' · '))}</div></div>
         <div class="chips">${belum ? '<span class="chip warn">belum dilaporkan</span>' : `<span class="chip ${tercapai(x) === 'Ya' ? 'ok' : 'bad'}">tercapai ${pc(x.capaian)}</span>`}${wasteL(x).map(k => `<span class="chip ${k === 'X' ? '' : 'warn'}" title="${esc(WASTE[k][1])}">${esc(wNama(k))}</span>`).join('')}${x.penyebab ? `<span class="chip">${esc(x.penyebab)}</span>` : belum || tercapai(x) === 'Ya' ? '' : '<span class="chip warn">penyebab belum diisi</span>'}</div></div>
-      <div class="meta"><span>Target: <b>${esc(x.target || '–')}</b></span><span>Bobot ${pc(x.bobot)} → actual ${belum ? '–' : pc(aktual(x))}</span>${isWaste(x) && jamOrang(x) != null ? `<span>Terbuang <b>${r1(jamOrang(x))} jam-orang</b></span>` : ''}</div>
+      <div class="meta"><span>Target: <b>${esc(x.target || '–')}</b></span><span>Target ${pc(x.tk)} → aktual ${belum ? '–' : pc(x.ak)} <small class="muted">(naik ${belum ? '–' : pc(aktual(x))} dari rencana ${pc(x.bobot)})</small></span>${isWaste(x) && jamOrang(x) != null ? `<span>Terbuang <b>${r1(jamOrang(x))} jam-orang</b></span>` : ''}</div>
       ${x.masalah ? `<div class="lg-t"><b>Masalah:</b> ${esc(x.masalah)}</div>` : tercapai(x) === 'Tidak' ? '<div class="lg-t muted">Detail masalah belum diisi</div>' : ''}
       ${x.tindakan ? `<div class="lg-t"><b>Tindak lanjut:</b> ${esc(x.tindakan)}</div>` : ''}
       ${x.catatan ? `<div class="lg-t muted">Catatan: ${esc(x.catatan)}</div>` : ''}
@@ -1299,14 +1404,14 @@ function exportCSV(what) {
   if (what === 'tasks') {
     const h = ['Kode Task', 'Minggu Ke', 'Disiplin', 'Pekerjaan (Master Schedule)', 'Area Gedung', 'Uraian Pekerjaan', 'Lokasi / Area', 'PIC', 'Rencana Mulai', 'Rencana Selesai', 'Disepakati', 'Alasan / Catatan Rapat'];
     KK.forEach(k => h.push(KAT[k], 'Issue ' + KAT[k], 'Detail Issue ' + KAT[k], 'PIC ' + KAT[k], 'Target ' + KAT[k]));
-    h.push('Catatan Kendala', 'Progress (%)', 'Penyebab Terlambat', 'Status Kendala', 'Status Pelaksanaan', 'Prioritas', 'Koordinasi Disiplin', 'Catatan Follow-up', 'Induk (pekerjaan multi-minggu)', 'Porsi dari Total (%)', 'Progress Total (%)');
+    h.push('Catatan Kendala', 'Capaian Minggu (%)', 'Penyebab Terlambat', 'Status Kendala', 'Status Pelaksanaan', 'Prioritas', 'Koordinasi Disiplin', 'Catatan Follow-up', 'Paket Pekerjaan', 'Progress Awal Minggu (%)', 'Target Akhir Minggu (%)', 'Aktual Akhir Minggu (%)', 'Progress Paket Terkini (%)');
     const rows = D.tasks.map(t => [t.kode, t.minggu, t.disiplin, t.pekerjaan, t.area, t.uraian, t.lokasi, t.pic, t.mulai, t.selesai, t.disepakati, t.alasan,
       ...KK.flatMap(k => [t.k[k].st, t.k[k].issue, t.k[k].detail, t.k[k].pic, t.k[k].target]),
-      t.catatanKendala, prog(t.kode), t.penyebabTerlambat, t.disepakati === 'Ya' ? stK(t) : '', t.disepakati === 'Ya' ? stP(t) : '', t.prio, t.koord, t.followup, rantai(t)?.root ?? '', rantai(t) ? porsiEff(t) : t.porsi, rantai(t)?.total ?? '']);
+      t.catatanKendala, prog(t.kode), t.penyebabTerlambat, t.disepakati === 'Ya' ? stK(t) : '', t.disepakati === 'Ya' ? stP(t) : '', t.prio, t.koord, t.followup, ppNama(ppOf(t)), tAwal(t), tTgt(t), tAkhir(t), ppAt(ppOf(t))]);
     download(`LPS-Input_${tgl()}.csv`, csv([h, ...rows]), 'text/csv');
   } else {
-    const h = ['Tanggal', 'Kode Task', 'Target Hari Ini', 'Bobot Target (% dari task)', '% Tercapai Harian (actual ÷ bobot)', 'Tercapai?', 'Progress s/d Kemarin', 'Kontribusi Hari Ini', 'Progress Kumulatif (%)', 'Penyebab Tidak Tercapai', 'Catatan', 'Detail Masalah', 'Tindak Lanjut', 'Jenis Waste (TIMWOODS)', 'Jam Hilang', 'Orang Terdampak', 'Jam-Orang Terbuang'];
-    const rows = [...D.daily].sort((a, b) => a.tgl.localeCompare(b.tgl)).map(x => [x.tgl, x.kode, x.target, x.bobot, x.capaian, tercapai(x), progKemarin(x), kontrib(x), progKum(x), x.penyebab, x.catatan, x.masalah, x.tindakan, wasteL(x).map(k => WASTE[k][0]).join(', '), x.jamHilang, x.orang, isWaste(x) ? jamOrang(x) : null]);
+    const h = ['Tanggal', 'Kode Task', 'Jenis', 'Paket Pekerjaan', 'Target Hari Ini', 'Progress Paket Sebelum (%)', 'Target Kumulatif (%)', 'Aktual Kumulatif (%)', 'Naik Target', 'Naik Aktual', '% Tercapai', 'Tercapai?', 'Penyebab Tidak Tercapai', 'Catatan', 'Detail Masalah', 'Tindak Lanjut', 'Jenis Waste (TIMWOODS)', 'Jam Hilang', 'Orang Terdampak', 'Jam-Orang Terbuang'];
+    const rows = [...D.daily].sort((a, b) => a.tgl.localeCompare(b.tgl)).map(x => [x.tgl, x.kode, isJanji(x) ? 'Janji' : 'Update progress', ppNama(ppOf(taskOf(x.kode))), x.target, jB(x), x.tk, x.ak, x.bobot, aktual(x), x.capaian, tercapai(x), x.penyebab, x.catatan, x.masalah, x.tindakan, wasteL(x).map(k => WASTE[k][0]).join(', '), x.jamHilang, x.orang, isWaste(x) ? jamOrang(x) : null]);
     download(`Daily-Log_${tgl()}.csv`, csv([h, ...rows]), 'text/csv');
   }
 }
@@ -2013,8 +2118,8 @@ const dokLine = t => {
 const vh = (title, r) => `<div class="vh"><h2>${esc(title)}</h2><button class="btn sm" data-act="pdf" data-r="${r}">PDF / Excel</button></div>`;
 const picOf = s => String(s || '').trim() || '(tanpa PIC)';
 const prioTxt = t => [t.prio ? t.prio.toUpperCase() : '', koordList(t).length ? '↔ ' + koordList(t).join(', ') : '', t.followup].filter(Boolean).join('\n');
-const progTxt = t => { if (!t) return ''; const p = prog(t.kode), r = rantai(t), a = t.bl && tlById(t.bl), sl = tlSlip(t);
-  return [`Mingguan ${pc(p || 0)}`, r ? `Total ${pc(r.total)} (minggu ${r.idx + 1}/${r.M.length}, porsi ${pc(r.eff[r.idx])})` : '',
+const progTxt = t => { if (!t) return ''; const p = prog(t.kode), a = t.bl && tlById(t.bl), sl = tlSlip(t);
+  return [`Paket ${pc(tAwal(t))} → target ${pc(tTgt(t))} · aktual ${pc(tAkhir(t))}`, `Capaian minggu ${pc(p || 0)}`,
     t.disepakati === 'Ya' && stP(t) ? stP(t) : '', a ? `Timeline ${fmt(a.mulai)} – ${fmt(a.selesai)}${sl > 0 ? ` (+${sl} hr)` : ''}` : ''].filter(Boolean).join('\n'); };
 const rentang = t => t.mulai || t.selesai ? `${fmt(t.mulai)} – ${fmt(t.selesai)}` : '–';
 /* Tiap laporan: judul, kolom, dan baris {pic, cells}. Make Ready / Komitmen / Harian = PIC task; Issue = PIC kendala. */
@@ -2031,10 +2136,10 @@ const REPORTS = {
           ...(belumCek(t).length ? ['Belum dicek: ' + belumCek(t).map(k => KAT[k]).join(', ')] : [])].join('\n') || 'Semua OK',
         progTxt(t) || '–'] })) },
   harian: { title: 'Daily Commitment', date: true,
-    head: ['Kode', 'Uraian / lokasi', 'Target hari ini', 'Bobot', 'Actual', '% tercapai', 'Tercapai?', 'Progress kumulatif', 'Progress task', 'Penyebab tidak tercapai', 'Catatan'],
-    rows: o => D.daily.filter(x => x.tgl === o.tgl).map(x => { const t = D.tasks.find(t => t.kode === x.kode); return (!UI.fPrio || prioOK(t)) && { pic: picOf(t?.pic),
-      cells: [x.kode + (t?.prio ? '\n' + t.prio.toUpperCase() : ''), [t?.uraian, t?.lokasi].filter(Boolean).join(' · '), x.target, pc(x.bobot), x.capaian == null ? '' : pc(aktual(x)), x.capaian == null ? '' : pc(x.capaian), tercapai(x),
-        x.capaian == null ? '' : pc(progKum(x)), progTxt(t), x.penyebab, x.catatan] }; }) },
+    head: ['Kode', 'Uraian / lokasi', 'Target hari ini', 'Target kum. paket', 'Aktual kum. paket', 'Naik aktual / target', '% tercapai', 'Tercapai?', 'Progress task', 'Penyebab tidak tercapai', 'Catatan'],
+    rows: o => JD().filter(x => x.tgl === o.tgl).map(x => { const t = D.tasks.find(t => t.kode === x.kode); return (!UI.fPrio || prioOK(t)) && { pic: picOf(t?.pic),
+      cells: [x.kode + (t?.prio ? '\n' + t.prio.toUpperCase() : ''), [t?.uraian, t?.lokasi].filter(Boolean).join(' · '), x.target, pc(x.tk), x.ak == null ? '' : pc(x.ak), x.ak == null ? '' : `${pc(aktual(x))} / ${pc(x.bobot)}`, x.capaian == null ? '' : pc(x.capaian), tercapai(x),
+        progTxt(t), x.penyebab, x.catatan] }; }) },
   issue: { title: 'Follow Up Issue / Kendala', week: true,
     head: ['Kode', 'Task', 'Kategori', 'Issue', 'Detail', 'Target', 'Sisa hari', 'Status'],
     rows: o => issueList(o.week, o.week2).filter(x => prioOK(x.t)).sort((a, b) => byPrio(a.t, b.t)).map(x => ({ pic: picOf(x.c.pic || x.t.pic),
@@ -2221,8 +2326,8 @@ function editTask(t, isNew) {
   openDlg(taskForm(t, isNew), fd => {
     const v = Object.fromEntries(fd.entries());
     v.minggu = +v.minggu;
-    v.porsi = nOr(v.porsi); if (v.porsi != null) v.porsi = Math.max(0, Math.min(100, v.porsi));
-    v.induk = v.induk === v.kode ? '' : (v.induk || '');
+    v.pp = v.pp || (t.pp && !isNew ? t.pp : v.bl ? 'tl:' + v.bl : 'tk:' + v.kode); // paket pekerjaan (progress kumulatif)
+    v.tgt = nOr(v.tgt); if (v.tgt == null) v.tgt = tgtDefault(v.pp, v.minggu, v.selesai); v.tgt = Math.max(0, Math.min(100, v.tgt));
     v.koord = fd.getAll('koord').join(','); // checkbox: bisa lebih dari satu
     delete v.tpl; if (!v.bl) delete v.bl; // bl = id aktivitas timeline bila memakai template
     if (isNew && D.tasks.some(x => x.kode === v.kode)) { toast('Kode ' + v.kode + ' sudah dipakai'); return; }
@@ -2248,40 +2353,41 @@ function newTask(pek) {
 }
 
 /* Satu task komitmen → beberapa janji harian (beberapa tanggal, atau beberapa janji di hari yang sama) */
-const janjiRow = (d, target = '', bobot = '') => `<div class="jr">
-  <input type="date" name="jtgl" value="${d}" aria-label="Tanggal"><input type="number" name="jbobot" min="0" max="100" step="any" inputmode="decimal" placeholder="Bobot %" value="${bobot}" aria-label="Bobot %">
+const janjiRow = (d, target = '', tk = '') => `<div class="jr">
+  <input type="date" name="jtgl" value="${d}" aria-label="Tanggal"><input type="number" name="jtk" min="0" max="100" step="any" inputmode="decimal" placeholder="Target kum. %" value="${tk}" aria-label="Target kumulatif paket %">
   <button type="button" class="btn sm" data-act="jr-del" aria-label="Hapus baris">✕</button>
   <input type="text" name="jtarget" placeholder="Target (lokasi / volume)" value="${esc(target)}" aria-label="Target"></div>`;
 function jrInfo(kode) {
-  const t = D.tasks.find(x => x.kode === kode); if (!t) return '';
-  return `Rencana ${fmt(t.mulai)} – ${fmt(t.selesai)} · progress ${pc(prog(kode) || 0)} · janji belum dilaporkan ${pc(belumLapor(kode))} · <b>sisa untuk direncanakan ${pc(sisaRencana(kode))}</b>`;
+  const t = taskOf(kode); if (!t) return '';
+  const pp = ppOf(t), rencana = JD().filter(x => ppOf(taskOf(x.kode)) === pp && x.ak == null && x.tk != null).reduce((m, x) => Math.max(m, x.tk), 0);
+  return `Paket <b>${esc(ppNama(pp).slice(0, 50))}</b> · progress saat ini <b>${pc(ppAt(pp))}</b> · target akhir W${t.minggu} <b>${pc(tTgt(t))}</b>${rencana ? ` · janji belum dilaporkan s/d ${pc(rencana)}` : ''} · rencana ${fmt(t.mulai)} – ${fmt(t.selesai)}`;
 }
 let jrTgl = null; // tanggal default baris janji di dialog
 function newDaily(kode, tglJanji) {
   const d = jrTgl = tglJanji || UI.harianTgl || tgl();
-  const ready = D.tasks.filter(t => t.disepakati === 'Ya' && stK(t) === 'READY' && stP(t) !== 'FINISH');
+  const ready = D.tasks.filter(t => t.disepakati === 'Ya' && stK(t) === 'READY' && ppAt(ppOf(t)) < 100); // target minggu tercapai tetap boleh lanjut sampai paket 100%
   if (!ready.length) { toast('Belum ada task READY'); return; }
   const k0 = ready.some(t => t.kode === kode) ? kode : ready[0].kode;
   openDlg(`<h3>Janji harian</h3>
-    <div class="f">Task (hanya READY & belum FINISH)
+    <div class="f">Task (READY & paket belum 100%)
       ${ready.length > 5 ? '<input type="search" id="jr-cari" placeholder="Cari kode / uraian / lokasi / PIC…" style="margin:3px 0 6px">' : ''}
       <div class="pick" id="jr-pick" role="radiogroup">${ready.map(t => `<label class="pick-i" data-cari="${esc((t.kode + ' ' + t.uraian + ' ' + t.lokasi + ' ' + t.pic).toLowerCase())}">
         <input type="radio" name="kode" value="${esc(t.kode)}"${t.kode === k0 ? ' checked' : ''}>
         <span><b>${esc(t.kode)}</b> ${esc(t.uraian)}<small>${esc([t.lokasi, t.pic && 'PIC ' + t.pic].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></div>
     <p class="muted" id="jr-info" style="font-size:13px;margin:-4px 0 10px">${jrInfo(k0)}</p>
-    <div class="muted" style="font-size:12px;margin-bottom:4px">Tanggal · bobot (% dari task) · target terukur. Boleh beberapa baris di tanggal yang sama.</div>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">Tanggal · target kumulatif paket akhir hari (%) · target terukur. 1 paket = 100%, angkanya naik terus (mis. 52 → 58 → 64).</div>
     <div id="jr-rows">${janjiRow(d)}</div>
-    <div class="bar" style="margin:4px 0 0"><button type="button" class="btn sm" data-act="jr-add">+ Baris</button><button type="button" class="btn sm" data-act="jr-auto" data-n="7">7 hari ke depan</button><button type="button" class="btn sm" data-act="jr-auto" data-n="14">Bagi rata s/d rencana selesai</button></div>
+    <div class="bar" style="margin:4px 0 0"><button type="button" class="btn sm" data-act="jr-add">+ Baris</button><button type="button" class="btn sm" data-act="jr-auto" data-n="7">7 hari ke depan</button><button type="button" class="btn sm" data-act="jr-auto" data-n="14">Bagi rata s/d target minggu</button></div>
     <label class="muted" style="font-size:13px;display:block;margin-top:6px"><input type="checkbox" id="jr-minggu" style="width:auto;min-height:0"> lewati hari Minggu</label>
     <div class="dlg-act"><button value="cancel" class="btn" formnovalidate>Batal</button><button value="save" class="btn pri">Simpan janji</button></div>`,
   fd => {
-    const k = fd.get('kode'), tg = fd.getAll('jtgl'), tr = fd.getAll('jtarget'), bb = fd.getAll('jbobot');
-    const rows = tg.map((x, i) => ({ tgl: x, target: tr[i].trim(), bobot: nOr(bb[i]) })).filter(r => r.tgl && r.target && r.bobot > 0);
-    if (!rows.length) { toast('Isi tanggal, target & bobot minimal satu baris'); return; }
-    const sisa = sisaRencana(k), tot = r6(rows.reduce((s, r) => s + r.bobot, 0));
-    rows.forEach(r => D.daily.push({ id: newId(), tgl: r.tgl, kode: k, target: r.target, bobot: r.bobot, capaian: null, penyebab: '', catatan: '' }));
+    const k = fd.get('kode'), tg = fd.getAll('jtgl'), tr = fd.getAll('jtarget'), tt = fd.getAll('jtk');
+    const rows = tg.map((x, i) => ({ tgl: x, target: tr[i].trim(), tk: nOr(tt[i]) })).filter(r => r.tgl && r.target && r.tk != null);
+    if (!rows.length) { toast('Isi tanggal, target & target kumulatif minimal satu baris'); return; }
+    const t = taskOf(k), now = ppAt(ppOf(t)), rendah = rows.filter(r => r.tk <= now).length;
+    rows.forEach(r => D.daily.push(normDaily({ id: newId(), tgl: r.tgl, kode: k, target: r.target, tk: Math.min(100, r.tk), ak: null, penyebab: '', catatan: '' })));
     save(); render();
-    toast(`${rows.length} janji ${k} disimpan${tot > sisa + 0.01 ? ` · ⚠ total bobot ${pc(tot)} > sisa ${pc(sisa)}` : ''}`);
+    toast(`${rows.length} janji ${k} disimpan${rendah ? ` · ⚠ ${rendah} target tidak di atas progress saat ini (${pc(now)})` : ''}`);
   });
 }
 /* Satu baris janji per hari kerja dari tanggal janji (atau rencana mulai) s/d rencana selesai, maks `limit` hari.
@@ -2293,11 +2399,11 @@ function jrAuto(limit) {
   const to = t.selesai && t.selesai >= from ? t.selesai : addDays(from, limit - 1), libur = $('#jr-minggu')?.checked;
   const hari = [];
   for (let d = from; d <= to; d = addDays(d, 1)) if (!(libur && new Date(d + 'T00:00:00').getDay() === 0)) hari.push(d);
-  const sisa = sisaRencana(t.kode);
-  if (!sisa) { toast('Bobot task sudah habis direncanakan'); return; }
+  const now = ppAt(ppOf(t)), g = tTgt(t), sisa = r6(g - now);
+  if (sisa <= 0) { toast(`Target akhir minggu (${pc(g)}) sudah tercapai – naikkan target task di Komitmen`); return; }
   if (!hari.length) { toast('Tidak ada hari kerja di rentang ini'); return; }
-  const dibuat = hari.slice(0, limit), b = Math.floor(sisa / hari.length * 10) / 10, habis = dibuat.length === hari.length;
-  $('#jr-rows').innerHTML = dibuat.map((d, i) => janjiRow(d, '', habis && i === dibuat.length - 1 ? r6(sisa - b * (hari.length - 1)) : b)).join('');
+  const dibuat = hari.slice(0, limit), habis = dibuat.length === hari.length;
+  $('#jr-rows').innerHTML = dibuat.map((d, i) => janjiRow(d, '', r2(now + sisa * (i + 1) / hari.length))).join('');
   toast(habis ? `${dibuat.length} hari s/d rencana selesai ${fmt(t.selesai)}` : `${dibuat.length} hari dibuat · ${hari.length - dibuat.length} hari lagi s/d ${fmt(to)} direncanakan berikutnya`);
 }
 
@@ -2384,6 +2490,7 @@ document.addEventListener('click', e => {
     case 'tl-manual': { const w = $('#tl-w')?.value; if (w != null) UI.week = w; newTask($('#tl-pick')?.dataset.pek || undefined); break; } // isi dialog diganti form task biasa
     case 'tl-goto': UI.week = el.dataset.w; UI.wPilih = true; if (UI.view === 'komit') render(); break;
     case 'rantai': e.preventDefault(); rantaiDlg(task); break;
+    case 'upd-prog': if ($('#dlg').open) $('#dlg').close(); updProg(task); break;
     case 'kw': e.preventDefault(); UI.week = el.dataset.v; UI.kTo = ''; UI.kRgBuka = false; UI.wPilih = true; render(); break;
     case 'k-rg': { if (UI.week === '') UI.week = String(weekOf(tgl())); UI.kRgBuka = true; if (!kRange()) { const n = +UI.week + 3; UI.kTo = String(Math.min(n, D.meta.weeks.at(-1).w)); if (!kRange()) UI.kTo = ''; } UI.wPilih = true; render(); break; }
     case 'lanjut': { const n = lanjutkan(task); if (n) { save(); render(); toast(`${task.kode} dilanjutkan ke W${n.minggu} sebagai ${n.kode} – sepakati di rapat`); } break; }
@@ -2439,15 +2546,15 @@ document.addEventListener('click', e => {
     case 'daily-del': D.daily = D.daily.filter(r => r.id !== el.dataset.id); save(); render(); break;
     case 'daily-copy': {
       const d = el.dataset.tgl || UI.harianTgl || tgl();
-      const prev = D.daily.some(x => x.tgl === el.dataset.from) ? el.dataset.from : [...new Set(D.daily.filter(x => x.tgl < d).map(x => x.tgl))].sort().at(-1);
+      const prev = JD().some(x => x.tgl === el.dataset.from) ? el.dataset.from : [...new Set(JD().filter(x => x.tgl < d).map(x => x.tgl))].sort().at(-1);
       if (!prev) { toast('Tidak ada log sebelumnya'); break; }
       let n = 0;
-      D.daily.filter(x => x.tgl === prev).forEach(x => {
+      JD().filter(x => x.tgl === prev).forEach(x => {
         const t = D.tasks.find(t => t.kode === x.kode);
-        if (!t || stP(t) === 'FINISH' || D.daily.some(y => y.tgl === d && y.kode === x.kode)) return;
-        D.daily.push({ id: newId(), tgl: d, kode: x.kode, target: '', bobot: null, capaian: null, penyebab: '', catatan: '' }); n++;
+        if (!t || ppAt(ppOf(t)) >= 100 || JD().some(y => y.tgl === d && y.kode === x.kode)) return;
+        D.daily.push(normDaily({ id: newId(), tgl: d, kode: x.kode, target: '', tk: null, ak: null, penyebab: '', catatan: '' })); n++;
       });
-      save(); render(); toast(`${n} janji disalin dari ${fmt(prev)} ke ${fmt(d)} – isi target & bobot`);
+      save(); render(); toast(`${n} janji disalin dari ${fmt(prev)} ke ${fmt(d)} – isi target & target kumulatif`);
       break;
     }
     case 'day': UI.harianTgl = addDays(UI.harianTgl || tgl(), +el.dataset.n); render(); break;
