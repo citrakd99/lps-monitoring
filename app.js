@@ -1128,6 +1128,13 @@ function wasteBox(x, f, wajib) {
       <label class="f">Orang terdampak<input type="number" min="0" max="500" step="1" inputmode="numeric" value="${x.orang ?? ''}" data-f="${f}orang" placeholder="mis. 6"></label></div>
       ${jamOrang(x) != null ? `<p class="muted" style="font-size:12px;margin:-4px 0 8px">≈ <b>${r1(jamOrang(x))}</b> jam-orang terbuang</p>` : ''}` : ''}</div>`;
 }
+/* ringkasan janji: progress saat ini (awal hari) · target hari ini · aktual tercapai · deviasi (aktual − target), semua kumulatif paket */
+const devTxt = v => v == null ? '–' : (v > 0 ? '+' : '') + pc(r2(v));
+function jStat(b, tk, ak) {
+  const dv = tk != null && ak != null ? r2(ak - tk) : null;
+  const box = (l, v, sub, cls = '') => `<div class="js-b${cls}"><span>${l}</span><b>${v}</b><small>${sub}</small></div>`;
+  return `<div class="jstat">${box('Progress saat ini', pc(b), 'awal hari')}${box('Target hari ini', tk == null ? '–' : pc(tk), tk == null ? 'belum diisi' : 'naik ' + devTxt(tk - b))}${box('Aktual tercapai', ak == null ? '–' : pc(ak), ak == null ? 'menunggu laporan sore' : 'naik ' + devTxt(ak - b))}${box('Deviasi', devTxt(dv), dv == null ? 'aktual − target' : dv >= 0 ? 'sesuai / di atas target' : 'di bawah target', dv == null ? '' : dv >= 0 ? ' ok' : ' bad')}</div>`;
+}
 function janjiCard(x, t, no, n) {
   const c = cek(x, t), f = `daily|${x.id}|`, b = jB(x), pp = ppOf(t);
   return `<div class="janji">
@@ -1138,7 +1145,8 @@ function janjiCard(x, t, no, n) {
         <label class="f">Target kumulatif paket akhir hari (%, pagi)<input type="number" min="0" max="100" step="any" inputmode="decimal" value="${x.tk ?? ''}" data-f="${f}tk" class="${x.tk == null ? 'need' : x.tk <= b ? 'over' : ''}" placeholder="> ${pc(b)}"></label>
         <label class="f">Aktual kumulatif paket (%, sore)<input type="number" min="0" max="100" step="any" inputmode="decimal" value="${x.ak ?? ''}" data-f="${f}ak" ${x.tk == null ? 'disabled placeholder="isi target dulu"' : ''} class="${x.ak != null && x.ak < b ? 'over' : ''}"></label>
       </div>
-      <p class="muted" style="font-size:13px;margin:0 0 8px">Progress paket sebelum hari ini <b>${pc(b)}</b>${x.tk != null ? ` · target naik +${pc(r2(x.tk - b))}` : ''}${x.ak != null ? ` · aktual naik ${x.ak - b >= 0 ? '+' : ''}${pc(r2(x.ak - b))} → <b>kumulatif ${pc(x.ak)}</b>${x.capaian != null ? ` (tercapai ${pc(x.capaian)})` : ''}` : ''} · target akhir W${t?.minggu ?? '–'} ${t ? pc(tTgt(t)) : '–'}</p>
+      ${jStat(b, x.tk, x.ak)}
+      <p class="muted" style="font-size:12px;margin:0 0 8px">${x.capaian != null ? `Tercapai ${pc(x.capaian)} dari kenaikan target · ` : ''}target akhir W${t?.minggu ?? '–'} ${t ? pc(tTgt(t)) : '–'} · semua angka = progress kumulatif paket (1 paket = 100%)</p>
       ${tercapai(x) === 'Tidak' ? `<label class="f">Penyebab tidak tercapai<select data-f="${f}penyebab" class="${x.penyebab ? '' : 'need'}">${opt('', x.penyebab, '– pilih –')}${D.penyebab.map(p => opt(p, x.penyebab)).join('')}</select></label>
       ${wasteBox(x, f, true)}
       <label class="f">Detail masalah (log)<textarea rows="2" data-f="${f}masalah" placeholder="Apa yang terjadi, di mana, berapa lama, dampaknya">${esc(x.masalah)}</textarea></label>
@@ -1169,7 +1177,7 @@ function harianGroups(d) { // 1 header per task komitmen, berisi janji-janjinya 
         <div class="sub">${esc([t?.pekerjaan, t?.lokasi, t?.pic && 'PIC ' + t.pic].filter(Boolean).join(' · '))}</div></div>
         <div class="chips">${t ? prioChips(t) : ''}<span class="chip">${js.length} janji</span>${lap.length ? `<span class="chip ${ya === js.length ? 'ok' : 'bad'}">${ya}/${js.length} tercapai</span>` : '<span class="chip warn">belum lapor</span>'}${warn ? `<span class="chip warn">⚠ ${warn}</span>` : ''}${stChip(sp)}</div></div>
       <div class="grp-prog"><div class="bar-h"><i style="width:${Math.min(pAwal, 100)}%"></i><i class="today" style="width:${Math.max(0, Math.min(pHari, 100) - Math.min(pAwal, 100))}%"></i></div>
-        <small class="muted">Paket ${pc(pAwal)} → <b>${pc(pHari)}</b> · target hari ini ${pc(tHari)} · target akhir W${t?.minggu ?? '–'} ${t ? pc(tTgt(t)) : '–'}</small></div>
+        <small class="muted">Saat ini ${pc(pAwal)} · target hari ini ${pc(tHari)} · aktual ${lapor.length ? `<b>${pc(pHari)}</b> · deviasi <b style="color:var(--${pHari >= tHari ? 'ok' : 'bad'})">${devTxt(pHari - tHari)}</b>` : '–'} · target akhir W${t?.minggu ?? '–'} ${t ? pc(tTgt(t)) : '–'}</small></div>
       ${js.map((x, i) => janjiCard(x, t, i + 1, js.length)).join('')}
       <div class="bar" style="margin:8px 0 0"><button class="btn sm" data-act="daily-new" data-kode="${esc(kode)}" data-tgl="${d}">+ Janji untuk task ini</button></div>
     </div>`;
@@ -2184,9 +2192,9 @@ const REPORTS = {
           ...(belumCek(t).length ? ['Belum dicek: ' + belumCek(t).map(k => KAT[k]).join(', ')] : [])].join('\n') || 'Semua OK',
         progTxt(t) || '–'] }; }) },
   harian: { title: 'Daily Commitment', date: true,
-    head: ['Kode', 'Uraian / lokasi', 'Target hari ini', 'Target kum. paket', 'Aktual kum. paket', 'Naik aktual / target', '% tercapai', 'Tercapai?', 'Progress task', 'Penyebab tidak tercapai', 'Catatan'],
+    head: ['Kode', 'Uraian / lokasi', 'Target hari ini', 'Progress saat ini', 'Target kum. hari ini', 'Aktual tercapai', 'Deviasi (aktual − target)', '% tercapai', 'Tercapai?', 'Progress task', 'Penyebab tidak tercapai', 'Catatan'],
     rows: o => JD().filter(x => x.tgl === o.tgl).map(x => { const t = D.tasks.find(t => t.kode === x.kode); return (!UI.fPrio || prioOK(t)) && { pic: picOf(t?.pic),
-      cells: [x.kode + (t?.prio ? '\n' + t.prio.toUpperCase() : ''), [t?.uraian, t?.lokasi].filter(Boolean).join(' · '), x.target, pc(x.tk), x.ak == null ? '' : pc(x.ak), x.ak == null ? '' : `${pc(aktual(x))} / ${pc(x.bobot)}`, x.capaian == null ? '' : pc(x.capaian), tercapai(x),
+      cells: [x.kode + (t?.prio ? '\n' + t.prio.toUpperCase() : ''), [t?.uraian, t?.lokasi].filter(Boolean).join(' · '), x.target, pc(jB(x)), x.tk == null ? '' : `${pc(x.tk)}\n(naik ${devTxt(x.tk - jB(x))})`, x.ak == null ? '' : `${pc(x.ak)}\n(naik ${devTxt(x.ak - jB(x))})`, x.ak == null || x.tk == null ? '' : devTxt(x.ak - x.tk), x.capaian == null ? '' : pc(x.capaian), tercapai(x),
         progTxt(t), x.penyebab, x.catatan] }; }) },
   issue: { title: 'Follow Up Issue / Kendala', week: true,
     head: ['Kode', 'Task', 'Kategori', 'Issue', 'Detail', 'Target', 'Sisa hari', 'Status'],
