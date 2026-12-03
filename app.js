@@ -1092,7 +1092,7 @@ function vReady() {
   ${pohon(ts.filter(prioOK).filter(barOK).sort((a, b) => byPrio(a, b) || (stK(a) === 'PENDING' ? 0 : 1) - (stK(b) === 'PENDING' ? 0 : 1) || a.kode.localeCompare(b.kode)), t => {
     const p = prog(t.kode), sp = stP(t), buka = rBuka(t);
     const kr = KK.filter(k => t.k[k].st !== 'OK'), kSum = !kr.length ? 'Kendala: semua OK' : KK.map(k => t.k[k].st === 'OK' ? '' : `${KAT[k]} ${t.k[k].st === 'Cek' ? 'belum dicek' : 'pending'}`).filter(Boolean).join(' · ');
-    const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar st-${pBar(t)}" style="flex:1;min-width:120px" title="Progress paket terkini ${pc(ppAt(ppOf(t)))} · garis = target akhir W${t.minggu}"><i style="width:${Math.min(ppAt(ppOf(t)), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && ppAt(ppOf(t)) < 100 ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
+    const progLine = `${buka ? '' : `<a href="#" class="r-ptr" data-act="r-tgl" data-kode="${esc(t.kode)}">${esc(kSum)} · lihat / ubah status →</a>`}<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 ${buka ? 8 : 0}px"><div class="bar-h tgt-bar st-${pBar(t)}" style="flex:1;min-width:120px" title="Progress paket terkini ${pc(ppAt(ppOf(t)))} · garis = target akhir W${t.minggu}"><i style="width:${Math.min(ppAt(ppOf(t)), 100)}%"></i><b style="left:${Math.min(tTgt(t), 100)}%"></b></div>${progChips(t)}<button class="btn sm" data-act="upd-prog" data-kode="${esc(t.kode)}">Update progress</button>${stK(t) === 'READY' && taskJanjiOf(t, tgl()) === t ? `<button class="btn sm" data-act="daily-new" data-kode="${esc(t.kode)}">+ Janji harian</button>` : ''}</div>`;
     return `<div class="item${buka ? '' : ' tutup'}${pendKls(t)}" id="r-${esc(t.kode)}">${pendTag(t)}
       <div class="hd lipat" data-act="r-tgl" data-kode="${esc(t.kode)}" role="button" aria-expanded="${buka}"><div><span class="lp">${buka ? '▾' : '▸'}</span> <span class="code">${esc(t.kode)}</span> <span class="ttl">${esc(t.uraian)}</span>
         <div class="sub">${esc(t.pekerjaan)}${buka ? '' : ` · W${t.minggu} · PIC ${esc(t.pic || '–')}`}</div></div>
@@ -2438,17 +2438,33 @@ function jrInfo(kode) {
   return `Paket <b>${esc(ppNama(pp).slice(0, 50))}</b> · progress saat ini <b>${pc(ppAt(pp))}</b> · target akhir W${t.minggu} <b>${pc(tTgt(t))}</b>${rencana ? ` · janji belum dilaporkan s/d ${pc(rencana)}` : ''} · rencana ${fmt(t.mulai)} – ${fmt(t.selesai)}`;
 }
 let jrTgl = null; // tanggal default baris janji di dialog
+/* Task untuk janji tanggal d: per paket pekerjaan (belum 100%) dipilih SATU task yang disepakati –
+   task minggu tanggal janji; bila paket belum dilanjutkan ke minggu itu, task terakhir sebelumnya (diberi tanda).
+   Task minggu sesudah tanggal janji tidak dipakai. */
+function taskJanji(d) {
+  const w = weekOf(d) ?? 0, g = new Map();
+  for (const t of D.tasks) {
+    if (t.disepakati !== 'Ya' || +t.minggu > w) continue;
+    const k = ppOf(t), c = g.get(k);
+    if (!c || +t.minggu > +c.minggu || (+t.minggu === +c.minggu && stK(t) === 'READY' && stK(c) !== 'READY')) g.set(k, t);
+  }
+  return [...g.entries()].filter(([k]) => ppAt(k) < 100).map(([, t]) => t);
+}
+// task yang dipakai janji untuk paket task t pada tanggal d (null bila paket selesai / tidak ada)
+const taskJanjiOf = (t, d) => taskJanji(d).find(x => ppOf(x) === ppOf(t)) || null;
+const belumLanjut = (t, d) => +t.minggu < (weekOf(d) ?? 0);
 function newDaily(kode, tglJanji) {
   const d = jrTgl = tglJanji || UI.harianTgl || tgl();
-  const ready = D.tasks.filter(t => t.disepakati === 'Ya' && stK(t) === 'READY' && ppAt(ppOf(t)) < 100); // target minggu tercapai tetap boleh lanjut sampai paket 100%
-  if (!ready.length) { toast('Belum ada task READY'); return; }
-  const k0 = ready.some(t => t.kode === kode) ? kode : ready[0].kode;
+  const ready = taskJanji(d).filter(t => stK(t) === 'READY').sort((a, b) => belumLanjut(a, d) - belumLanjut(b, d) || a.kode.localeCompare(b.kode));
+  if (!ready.length) { toast('Belum ada task READY dengan paket di bawah 100%'); return; }
+  const kt = kode && taskOf(kode), k1 = kt ? taskJanjiOf(kt, d)?.kode : null; // dari task lama → diarahkan ke task paket yang berlaku
+  const k0 = ready.some(t => t.kode === k1) ? k1 : ready[0].kode;
   openDlg(`<h3>Janji harian</h3>
-    <div class="f">Task (READY & paket belum 100%)
+    <div class="f">Task untuk ${fmt(d)} (W${weekOf(d) ?? '–'}) · 1 task per paket, READY & paket belum 100%
       ${ready.length > 5 ? '<input type="search" id="jr-cari" placeholder="Cari kode / uraian / lokasi / PIC…" style="margin:3px 0 6px">' : ''}
       <div class="pick" id="jr-pick" role="radiogroup">${ready.map(t => `<label class="pick-i" data-cari="${esc((t.kode + ' ' + t.uraian + ' ' + t.lokasi + ' ' + t.pic).toLowerCase())}">
         <input type="radio" name="kode" value="${esc(t.kode)}"${t.kode === k0 ? ' checked' : ''}>
-        <span><b>${esc(t.kode)}</b> ${esc(t.uraian)}<small>${esc([t.lokasi, t.pic && 'PIC ' + t.pic].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></div>
+        <span><b>${esc(t.kode)}</b> ${esc(t.uraian)} <span class="chip">W${t.minggu}</span>${belumLanjut(t, d) ? ` <span class="chip warn" title="Paket ini belum punya task di minggu tanggal janji – lanjutkan di Komitmen">belum dilanjutkan ke W${weekOf(d)}</span>` : ''}<small>${esc([t.lokasi, t.pic && 'PIC ' + t.pic, 'paket ' + pc(ppAt(ppOf(t)))].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div></div>
     <p class="muted" id="jr-info" style="font-size:13px;margin:-4px 0 10px">${jrInfo(k0)}</p>
     <div class="muted" style="font-size:12px;margin-bottom:4px">Tanggal · target kumulatif paket akhir hari (%) · target terukur. 1 paket = 100%, angkanya naik terus (mis. 52 → 58 → 64).</div>
     <div id="jr-rows">${janjiRow(d)}</div>
@@ -2637,10 +2653,12 @@ document.addEventListener('click', e => {
       const prev = JD().some(x => x.tgl === el.dataset.from) ? el.dataset.from : [...new Set(JD().filter(x => x.tgl < d).map(x => x.tgl))].sort().at(-1);
       if (!prev) { toast('Tidak ada log sebelumnya'); break; }
       let n = 0;
+      const sudah = new Set(JD().filter(y => y.tgl === d).map(y => ppOf(taskOf(y.kode))));
       JD().filter(x => x.tgl === prev).forEach(x => {
-        const t = D.tasks.find(t => t.kode === x.kode);
-        if (!t || ppAt(ppOf(t)) >= 100 || JD().some(y => y.tgl === d && y.kode === x.kode)) return;
-        D.daily.push(normDaily({ id: newId(), tgl: d, kode: x.kode, target: '', tk: null, ak: null, penyebab: '', catatan: '' })); n++;
+        const t0 = taskOf(x.kode), t = t0 && taskJanjiOf(t0, d); // paket yang sudah dilanjutkan → janji masuk ke task minggu tsb
+        if (!t || stK(t) !== 'READY' || sudah.has(ppOf(t))) return;
+        sudah.add(ppOf(t));
+        D.daily.push(normDaily({ id: newId(), tgl: d, kode: t.kode, target: '', tk: null, ak: null, penyebab: '', catatan: '' })); n++;
       });
       save(); render(); toast(`${n} janji disalin dari ${fmt(prev)} ke ${fmt(d)} – isi target & target kumulatif`);
       break;
