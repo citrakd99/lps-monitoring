@@ -708,8 +708,10 @@ function wasteCard() {
     ${par.length ? `${wasteParH(par.slice(0, 3))}<p class="muted" style="font-size:12px;margin:4px 0 0">${R.length} janji dengan pemborosan · ${r1(jo)} jam-orang terbuang minggu ini</p>` : '<p class="muted">Belum ada pemborosan tercatat minggu ini.</p>'}</div>`;
 }
 
+const lebarKartu = (setengah, min = 320) => { const v = $('#view')?.clientWidth || 980, w = setengah && innerWidth >= 760 ? (v - 12) / 2 : v;
+  return Math.max(min, Math.round(w - 64)); }; // dikurangi padding & border kartu
 function sCurve() {
-  const S = D.meta.scurve, W = 640, H = 230, L = 34, R = 10, T = 12, B = 28;
+  const S = D.meta.scurve, W = lebarKartu(false, 600), H = 240, L = 34, R = 10, T = 12, B = 28;
   const n = S.length, x = i => L + (W - L - R) * i / (n - 1), y = v => T + (H - T - B) * (1 - v / 100);
   const maxPlan = Math.max(...S.map(s => s.plan), 1);
   const bw = (W - L - R) / n * 0.6;
@@ -1375,7 +1377,7 @@ function printLog(o) {
 
 function ppcChart(dates) {
   if (!dates.length) return '<p class="muted">Belum ada data.</p>';
-  const W = 460, H = 180, L = 32, B = 26, T = 10, n = dates.length, bw = (W - L - 8) / n;
+  const W = lebarKartu(true, 460), H = 200, L = 32, B = 26, T = 10, n = dates.length, bw = (W - L - 8) / n;
   const y = v => T + (H - T - B) * (1 - v);
   const tgt = D.meta.targetPPC;
   let g = '';
@@ -1938,7 +1940,8 @@ function vMp() {
   const pk = mpPk(P), ak = mpAk(A), all = !UI.mpK;
   // jendela grafik & tabel: 4 minggu ke belakang s/d minggu tanggal terpilih
   const wA = Math.max(D.meta.weeks[0].w, (w ?? cw) - 3), wB = w ?? cw, dA = weekObj(wA)?.start, dB = [weekObj(wB)?.end, tgl()].filter(Boolean).sort()[0];
-  const hariL = []; for (let x = dA; x && dB && x <= dB; x = addDays(x, 1)) hariL.push(x);
+  let hariL = []; for (let x = dA; x && dB && x <= dB; x = addDays(x, 1)) hariL.push(x);
+  hariL = hariL.slice(-28); // grafik & tabel harian maksimal 4 minggu
   const weeks = D.meta.weeks.filter(x => x.w <= cw && x.w >= Math.max(1, cw - 7));
   return `${srcCard}${noPlan}
   <div class="bar">
@@ -1974,7 +1977,8 @@ function vMp() {
 }
 function mpChart(hariL) {
   if (!hariL.length) return '<p class="muted">Tidak ada tanggal.</p>';
-  const W = 640, H = 220, L = 34, R = 10, T = 22, B = 26, n = hariL.length;
+  // lebar per hari dijaga 22–44 px: 4 minggu tidak terlalu lebar di layar besar, tidak terlalu kecil di layar sempit (digeser)
+  const L = 34, R = 10, T = 22, B = 26, H = 260, n = hariL.length, slot = Math.max(22, Math.min(44, (lebarKartu(false, 620) - L - R) / n)), W = Math.round(L + R + slot * n);
   const data = hariL.map(x => { const a = mpAktD(x); return { d: x, plan: mpPk(mpPlanD(x)), akt: mpAk(a), s: a && UI.mpK !== 'p' ? a.sn : 0, p: a && UI.mpK !== 's' ? a.pn : 0 }; });
   const max = Math.max(...data.map(x => Math.max(x.plan, x.akt || 0)), 10), bw = (W - L - R) / n;
   const y = v => T + (H - T - B) * (1 - v / max), now = tgl();
@@ -1989,7 +1993,7 @@ function mpChart(hariL) {
   g += `<polyline points="${data.map((x, i) => `${L + bw * i},${y(x.plan)} ${L + bw * (i + 1)},${y(x.plan)}`).join(' ')}" stroke="var(--plan)" stroke-width="2.5" fill="none"/>`;
   data.forEach((x, i) => { if (x.akt != null) g += `<text class="mp-v" x="${L + bw * i + bw / 2}" y="${y(x.akt) - 4}" text-anchor="middle">${x.akt}</text>`; });
   setTimeout(() => { const sc = $('.mp-sc'); if (sc) sc.scrollLeft = sc.scrollWidth; }); // di HP: langsung tampilkan hari terbaru
-  return `<div class="scroll mp-sc"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Manpower harian rencana vs aktual">${g}</svg></div>
+  return `<div class="scroll mp-sc"><svg class="chart" viewBox="0 0 ${W} ${H}" style="width:${W}px;max-width:none" role="img" aria-label="Manpower harian rencana vs aktual">${g}</svg></div>
     <div class="legend"><span><i style="background:var(--plan)"></i>Rencana harian (MP-Master)</span><span><i style="background:var(--ok)"></i>Aktual ≥ rencana</span><span><i style="background:var(--bad)"></i>Aktual &lt; rencana</span>${UI.mpK ? '' : '<span class="muted">Batang: bagian gelap (bawah) = staf, bagian terang (atas) = pekerja</span>'}</div>`;
 }
 
@@ -2512,7 +2516,7 @@ document.addEventListener('click', e => {
   // tombol di dialog detail dokumen: tutup detail dulu (dialog berikutnya memakai #dlg yang sama)
   if (['dok-st', 'dok-edit', 'goto-ready'].includes(a) && el.closest('#dlg')?.open) $('#dlg').close();
   switch (a) {
-    case 'lebar': { const k = Object.keys(LEBAR), v = k[(k.indexOf(D.settings.lebar || '') + 1) % k.length]; D.settings.lebar = v; persist(); terapLebar(); toast('Lebar tampilan: ' + LEBAR[v]); break; } // per perangkat
+    case 'lebar': { const k = Object.keys(LEBAR), v = k[(k.indexOf(D.settings.lebar || '') + 1) % k.length]; D.settings.lebar = v; persist(); render(); toast('Lebar tampilan: ' + LEBAR[v]); break; } // per perangkat
     case 'fs': { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => toast('Browser tidak mengizinkan layar penuh – tekan F11')); if ($('#dlg').open) $('#dlg').close(); break; }
     case 'settings':
       openDlg(settingsForm(), fd => {
@@ -2756,6 +2760,8 @@ document.addEventListener('input', e => {
   const s = document.querySelector(`[data-ui="${k}"]`); s.focus(); s.setSelectionRange(pos, pos);
 });
 document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.tl-jd')) UI.jdBuka[d.dataset.pek] = d.open; }, true);
+let lebarAkhir = innerWidth, tRes = null; // jendela diubah ukurannya → grafik digambar ulang sesuai lebar baru
+addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(() => { if (D && Math.abs(innerWidth - lebarAkhir) > 40 && !$('#dlg').open && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { lebarAkhir = innerWidth; render(); } }, 250); });
 $('#f-week').addEventListener('change', e => { UI.week = e.target.value; UI.kTo = ''; UI.kRgBuka = false; UI.wPilih = true; render(); });
 
 function route() {
