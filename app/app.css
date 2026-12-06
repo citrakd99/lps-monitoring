@@ -432,3 +432,37 @@ html[data-lebar="penuh"] main { max-width: none; padding-left: 24px; padding-rig
 .lebar-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 1000px) { .lebar-btn { display: none; } } /* layar sempit: sudah selebar layar */
 .rw-act { white-space: nowrap; text-align: right; } .rw-act .btn + .btn { margin-left: 4px; }
+/* Weekly report dokumen (format slide) */
+@media print {
+  #print .wr { page: dokl; font-size: 8.5pt; }
+  #print .wr header.wr-h { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; border-bottom: 3px solid #0f1d33; padding-bottom: 6px; margin-bottom: 10px; }
+  #print .wr-t b { display: block; font-size: 15pt; color: #0f1d33; letter-spacing: .02em; }
+  #print .wr-t span { display: block; font-size: 9.5pt; color: #7a1f2b; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  #print .wr-t small { color: #5d6b7d; }
+  #print .wr-logo { display: flex; gap: 10px; align-items: center; } #print .wr-logo img { height: 30px; width: auto; }
+  #print .wr-ms { display: flex; gap: 6px; }
+  #print .wr-ms div { border: 1px solid #d8dee7; border-left: 3px solid #2a7f8e; border-radius: 4px; padding: 2px 6px; max-width: 120px; font-size: 7.5pt; line-height: 1.25; background: #f4f6f8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print .wr-ms div.lewat { border-left-color: #8a94a3; color: #5d6b7d; }
+  #print .wr-ms b { display: block; color: #243247; font-size: 8pt; }
+  #print .wr-kpi { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 12px; }
+  #print .wr-kpi div { border: 1px solid #d8dee7; border-top: 4px solid; border-radius: 6px; padding: 6px 8px; background: #f8fafc !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print .wr-kpi span { display: block; font-size: 7.5pt; color: #5d6b7d; text-transform: uppercase; letter-spacing: .03em; min-height: 2.4em; }
+  #print .wr-kpi b { display: block; font-size: 22pt; line-height: 1.1; }
+  #print .wr-2 { display: grid; grid-template-columns: 560px 1fr; gap: 16px; align-items: start; }
+  #print .wr h4 { margin: 0 0 6px; font-size: 9pt; color: #0f1d33; letter-spacing: .04em; }
+  #print .wr-tab th { background: #0f1d33 !important; color: #fff; font-size: 8pt; text-align: center; vertical-align: middle; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print .wr-tab td { font-size: 8pt; }
+  #print .wr-tab td.n { text-align: center; }
+  #print .wr-tab tbody tr:nth-child(even) td { background: #f4f6f8 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #print .wr-tab tr.tot td { background: #d8e0e8 !important; font-weight: 700; }
+  #print .wr-tab.trk td.no { white-space: nowrap; font-weight: 600; }
+  #print .wr-tab.trk td.d { white-space: nowrap; text-align: center; }
+  #print .wr-tab.trk td.st { font-weight: 700; white-space: nowrap; }
+  #print .wr-tab.trk td.rm { min-width: 40mm; }
+  #print .wr td:nth-child(-n+2) { white-space: normal; }
+}
+@media print {
+  #print .wr.wr-ring { break-after: auto; } #print .wr.wr-ring:not(.wr-1) { margin-top: 14px; }
+  #print .wr-ring:not(.wr-1) .wr-tab { break-inside: auto; }
+  #print h3.wr-sub { font-size: 10.5pt; color: #0f1d33; margin: 0 0 6px; padding-bottom: 3px; border-bottom: 2px solid #0f1d33; break-after: avoid; }
+}
