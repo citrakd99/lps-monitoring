@@ -43,12 +43,12 @@
 
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc32 = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
-  function zip(files) {
+  function zip(files, type) { // dipakai juga untuk .pptx (zipBlob); data = teks atau Uint8Array
     const enc = new TextEncoder(), parts = [], cd = [], now = new Date();
     const dt = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate(), tm = (now.getHours() << 11) | (now.getMinutes() << 5);
     let off = 0, cdLen = 0;
     for (const f of files) {
-      const nm = enc.encode(f.name), d = enc.encode(f.data), crc = crc32(d);
+      const nm = enc.encode(f.name), d = typeof f.data === 'string' ? enc.encode(f.data) : f.data, crc = crc32(d);
       const h = new DataView(new ArrayBuffer(30));
       h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
       h.setUint16(10, tm, true); h.setUint16(12, dt, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true);
@@ -62,7 +62,7 @@
     }
     const e = new DataView(new ArrayBuffer(22));
     e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdLen, true); e.setUint32(16, off, true);
-    return new Blob([...parts, ...cd, e], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    return new Blob([...parts, ...cd, e], { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
   function xlsxBlob(sheets) {
     const used = new Set();
@@ -88,4 +88,5 @@ ${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
     return zip(files);
   }
   (typeof window !== 'undefined' ? window : globalThis).xlsxBlob = xlsxBlob;
+  (typeof window !== 'undefined' ? window : globalThis).zipBlob = zip;
 })();

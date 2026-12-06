@@ -2300,7 +2300,7 @@ function pdfWrForm() {
   <div class="f">Logo di kepala halaman (opsional, disimpan di perangkat ini saja)
     <div class="frow">${[0, 1, 2].map(i => `<label class="f" style="margin:0"><small class="muted">${['Kiri', 'Tengah', 'Kanan'][i]}${L[i] ? ' · ada' : ''}</small><input type="file" name="logo${i}" accept="image/*"></label>`).join('')}</div>
     ${L.some(Boolean) ? '<label class="muted" style="font-size:13px"><input type="checkbox" name="logoHapus" style="width:auto;min-height:0"> hapus logo yang tersimpan</label>' : ''}</div>
-  ${fPencetak()}<div class="dlg-act"><button value="cancel" class="btn" formnovalidate>Batal</button><button value="xls" class="btn">Excel</button><button value="save" class="btn pri">Buat PDF</button></div>`;
+  ${fPencetak()}<div class="dlg-act"><button value="cancel" class="btn" formnovalidate>Batal</button><button value="xls" class="btn">Excel</button><button value="save" class="btn">PDF</button><button value="ppt" class="btn pri">PowerPoint</button></div>`;
 }
 // gambar logo → data URL kecil (maks 360 px) agar muat di penyimpanan perangkat
 const kecilkanLogo = f => new Promise(res => { if (!f || !f.size) return res(null); const r = new FileReader();
@@ -2312,9 +2312,22 @@ async function simpanWr(fd) {
   for (const i of [0, 1, 2]) { const u = await kecilkanLogo(fd.get('logo' + i)); if (u) L[i] = u; }
   try { localStorage.setItem(WR_KEY, JSON.stringify(L)); } catch { toast('Logo terlalu besar untuk disimpan di perangkat ini'); }
 }
+const wrAll = o => allDok().filter(x => o.kat.includes(wrKat(dokKat(x)))).map(x => ({ x, k: wrKel(x) })).filter(r => !['info', 'super', 'belum'].includes(r.k));
+// kelompok tabel tracking: kategori, dipisah per disiplin (Material Approval, Shop Drawing, MS & JSA …)
+function wrGrup(all, o) {
+  const grp = new Map();
+  for (const r of all) {
+    if (o.isi === 'outstanding' && r.k === 'app') continue;
+    const c = wrKat(dokKat(r.x)), sb0 = r.x.sub && !/^(-|general)$/i.test(r.x.sub) ? r.x.sub.replace(/\s*\(.*\)$/, '').trim().toUpperCase() : '', sb = sb0 && sb0 !== c.toUpperCase() ? sb0 : '', key = c + (sb ? ' – ' + sb : '');
+    if (!grp.has(key)) grp.set(key, []); grp.get(key).push(r);
+  }
+  for (const rs of grp.values()) rs.sort((a, b) => String(a.x.nomor).localeCompare(String(b.x.nomor), 'en', { numeric: true }));
+  return grp;
+}
+const wrStatusTxt = ({ x, k }) => k === 'app' || k === 'rev' ? (x.stAsli || wrLabel(k)) : wrLabel(k);
 function printWr(o) {
   const d = o.tgl || tgl(), n = wrNama(), L = wrLogo();
-  const all = allDok().filter(x => o.kat.includes(wrKat(dokKat(x)))).map(x => ({ x, k: wrKel(x) })).filter(r => !['info', 'super', 'belum'].includes(r.k));
+  const all = wrAll(o);
   if (!all.length) { toast('Tidak ada dokumen yang diajukan untuk kategori ini'); return; }
   const cnt = (rs, k) => rs.filter(r => r.k === k).length;
   const ms = TL().filter(a => a.ms).sort((a, b) => a.mulai.localeCompare(b.mulai));
@@ -2325,9 +2338,9 @@ function printWr(o) {
   const kat = [...new Set(all.map(r => wrKat(dokKat(r.x))))];
   const kpi = [['Total submitted documents', all.length, '#0f1d33'], ...WR_URUT.map(k => [wrLabel(k), cnt(all, k), WR_WARNA[k]])];
   const mx = Math.max(1, ...WR_URUT.map(k => cnt(all, k))), bw = 560, bh = 26;
-  const bar = `<svg class="wr-bar" viewBox="0 0 ${bw} ${WR_URUT.length * (bh + 10) + 6}" width="${bw}">${WR_URUT.map((k, i) => { const v = cnt(all, k), y = 4 + i * (bh + 10), w = Math.round((bw - 210) * v / mx);
+  const bar = `<svg class="wr-bar" stroke="none" viewBox="0 0 ${bw} ${WR_URUT.length * (bh + 10) + 6}" width="${bw}">${WR_URUT.map((k, i) => { const v = cnt(all, k), y = 4 + i * (bh + 10), w = Math.round((bw - 210) * v / mx);
     return `<text x="0" y="${y + bh / 2 + 4}" font-size="11" fill="#243247">${esc(wrLabel(k))}</text><rect x="170" y="${y}" width="${Math.max(w, 1)}" height="${bh}" rx="3" fill="${WR_WARNA[k]}"/><text x="${176 + w}" y="${y + bh / 2 + 4}" font-size="12" font-weight="700" fill="#243247">${v}</text>`; }).join('')}</svg>`;
-  const tabKat = `<table class="wr-tab"><thead><tr><th>Document category</th><th>Total submitted</th>${WR_URUT.map(k => `<th style="color:${WR_WARNA[k]}">${esc(wrLabel(k))}</th>`).join('')}</tr></thead>
+  const tabKat = `<table class="wr-tab"><thead><tr><th>Document category</th><th>Total submitted</th>${WR_URUT.map(k => `<th style="box-shadow:inset 0 -4px 0 ${WR_WARNA[k]}">${esc(wrLabel(k))}</th>`).join('')}</tr></thead>
     <tbody>${kat.map(c => { const rs = all.filter(r => wrKat(dokKat(r.x)) === c); return `<tr><td><b>${esc(c)}</b></td><td class="n"><b>${rs.length}</b></td>${WR_URUT.map(k => `<td class="n">${cnt(rs, k) || ''}</td>`).join('')}</tr>`; }).join('')}
     <tr class="tot"><td>Total</td><td class="n">${all.length}</td>${WR_URUT.map(k => `<td class="n">${cnt(all, k)}</td>`).join('')}</tr></tbody></table>`;
   const dash = `<section class="pg wr">${kepala('DOCUMENT CONTROL DASHBOARD')}
@@ -2335,20 +2348,89 @@ function printWr(o) {
     <div class="wr-2"><div><h4>DOCUMENT STATUS DISTRIBUTION</h4>${bar}</div><div><h4>DOCUMENT BREAKDOWN BY CATEGORY</h4>${tabKat}</div></div>
     <p class="pr-n">Dihitung dari dokumen yang sudah diajukan (tanpa For Info, Superseded & belum diajukan). Under Review ${esc(n.cw)} = menunggu respon ${esc(n.cw)}; Under Review ${esc(n.own)} = sudah direspon ${esc(n.cw)}, menunggu ${esc(n.own)}; Pending Submission = siap diserahkan ke ${esc(n.own)}; Revise = Not Approved / revisi / clarify.</p></section>`;
   // ---- halaman tracking per kategori (dipisah per disiplin bila ada)
-  const grp = new Map();
-  for (const r of all) { if (o.isi === 'outstanding' && r.k === 'app') continue; const c = wrKat(dokKat(r.x)), sb0 = r.x.sub && !/^(-|general)$/i.test(r.x.sub) ? r.x.sub.replace(/\s*\(.*\)$/, '').trim().toUpperCase() : '', sb = sb0 && sb0 !== c.toUpperCase() ? sb0 : '', key = c + (sb ? ' – ' + sb : ''); if (!grp.has(key)) grp.set(key, []); grp.get(key).push(r); }
+  const grp = wrGrup(all, o);
   const tglK = v => v ? fmt(v) : '';
   const trk = [...grp.entries()].map(([g, rs], i) => `<section class="pg wr${o.ringkas ? ' wr-ring' + (i ? '' : ' wr-1') : ''}">${o.ringkas && i ? `<h3 class="wr-sub">OUTSTANDING DOCUMENTS & ACTION TRACKING / ${esc(g.toUpperCase())}</h3>` : kepala('OUTSTANDING DOCUMENTS & ACTION TRACKING / ' + g.toUpperCase())}
     <table class="wr-tab trk"><thead><tr><th rowspan="2">Document number</th><th rowspan="2">Rev.</th><th rowspan="2">Description</th><th colspan="2">Submission date</th><th colspan="2">Response date</th><th rowspan="2">Status</th><th rowspan="2">Remarks</th></tr>
       <tr><th>Planned</th><th>Actual</th><th>${esc(n.cw)}</th><th>${esc(n.own)}</th></tr></thead>
-    <tbody>${rs.sort((a, b) => String(a.x.nomor).localeCompare(String(b.x.nomor), 'en', { numeric: true })).map(({ x, k }) => `<tr><td class="no">${esc(x.nomor || '–')}</td><td class="n">${x.rev ?? 0}</td><td>${esc(x.nama)}</td><td class="d">${tglK(x.target)}</td><td class="d">${tglK(x.tglSubmit)}</td><td class="d">${tglK(x.cw)}</td><td class="d">${tglK(x.own)}</td>
-      <td class="st" style="color:${WR_WARNA[k]}">${esc(k === 'app' || k === 'rev' ? (x.stAsli || wrLabel(k)) : wrLabel(k))}</td><td class="rm">${esc(x.issue || '')}</td></tr>`).join('')}</tbody></table>
+    <tbody>${rs.map(({ x, k }) => `<tr><td class="no">${esc(x.nomor || '–')}</td><td class="n">${x.rev ?? 0}</td><td>${esc(x.nama)}</td><td class="d">${tglK(x.target)}</td><td class="d">${tglK(x.tglSubmit)}</td><td class="d">${tglK(x.cw)}</td><td class="d">${tglK(x.own)}</td>
+      <td class="st" style="color:${WR_WARNA[k]}">${esc(wrStatusTxt({ x, k }))}</td><td class="rm">${esc(x.issue || '')}</td></tr>`).join('')}</tbody></table>
     <p class="pr-n">${rs.length} dokumen · ${WR_URUT.map(k => cnt(rs, k) ? `${esc(wrLabel(k))} ${cnt(rs, k)}` : '').filter(Boolean).join(' · ')}</p></section>`).join('');
   $('#print').innerHTML = dash + trk;
   const judul = document.title;
   document.title = ['Weekly-Report-Dokumen', 'W' + (weekOf(d) ?? ''), d].join('_');
   addEventListener('afterprint', () => { document.title = judul; $('#print').innerHTML = ''; }, { once: true });
   selesaiCetak(`${DRV.at ? `Google Sheet "${DRV.title || 'log dokumen'}" (hanya baca) · dibaca ${waktu(DRV.at)}` : 'Dokumen di aplikasi'}${D.dokumen.length ? ` + ${D.dokumen.length} dokumen manual` : ''}`);
+}
+/* Weekly report → PowerPoint (.pptx) yang bisa diedit: slide dashboard + slide tracking per kategori (tabel dipecah ±12 baris per slide). */
+function pptWr(o) {
+  const d = o.tgl || tgl(), n = wrNama(), L = wrLogo().map(u => u && pngDari(u)), all = wrAll(o);
+  if (!all.length) { toast('Tidak ada dokumen yang diajukan untuk kategori ini'); return; }
+  const cnt = (rs, k) => rs.filter(r => r.k === k).length, hx = c => c.replace('#', '');
+  const ms = TL().filter(a => a.ms).sort((a, b) => a.mulai.localeCompare(b.mulai)).slice(0, 4);
+  const NAVY = '0F1D33', MAROON = '7A1F2B', ABU = '5D6B7D', GARIS = 'D8DEE7', LATAR = 'F4F6F8';
+  const kaki = `Status per ${fmt(d)} · Sumber: ${DRV.at ? `Google Sheet "${DRV.title || 'log dokumen'}" dibaca ${waktu(DRV.at)}` : 'dokumen aplikasi'} · Dibuat oleh ${PENCETAK || D.sync.user || '–'} · ${waktu(new Date().toISOString())}`;
+  // kepala slide: judul, sub-judul, proyek, logo & milestone (kanan)
+  const kepala = (judul, sub) => {
+    const sh = [{ t: 'text', x: 0.4, y: 0.25, w: 7.6, h: 0.5, text: judul, size: 24, bold: true, color: NAVY, inset: 0 }];
+    let y = 0.78;
+    if (sub) { sh.push({ t: 'text', x: 0.4, y, w: 7.6, h: 0.36, text: sub, size: 14, bold: true, color: MAROON, inset: 0 }); y += 0.36; }
+    sh.push({ t: 'text', x: 0.4, y, w: 7.6, h: 0.28, runs: [{ text: (D.meta.project || '').toUpperCase(), bold: true, color: MAROON }, { text: `   ·   Status per ${fmt(d)} · W${weekOf(d) ?? '–'}`, color: ABU }], size: 10, inset: 0 });
+    let lx = 12.93; // logo dari kanan, tinggi 0.42"
+    [...L].reverse().forEach(g => { if (!g) return; const w = Math.min(1.6, 0.42 * g.w / g.h); lx -= w; sh.push({ t: 'img', x: lx, y: 0.18, w, h: 0.42, png: g.png }); lx -= 0.15; });
+    const mw = 1.4, mx0 = 12.93 - ms.length * (mw + 0.08) + 0.08;
+    ms.forEach((m, i) => sh.push({ t: 'text', x: mx0 + i * (mw + 0.08), y: 0.7, w: mw, h: 0.62, fill: LATAR, line: m.mulai < d ? 'A0A8B4' : '2A7F8E', round: 8000, size: 8, color: m.mulai < d ? ABU : '243247', inset: 0.06,
+      runs: [{ text: `M${i + 1} | W${String(weekOf(m.mulai) ?? '–').padStart(2, '0')}\n`, bold: true }, { text: m.nama }] }));
+    sh.push({ t: 'rect', x: 0.4, y: 1.42, w: 12.53, h: 0.04, fill: NAVY });
+    return sh;
+  };
+  const kakiSh = () => ({ t: 'text', x: 0.4, y: 7.08, w: 12.53, h: 0.3, text: kaki, size: 8, color: ABU, inset: 0 });
+  const slides = [];
+  // ---- slide 1: dashboard
+  {
+    const sh = kepala('DOCUMENT CONTROL DASHBOARD'), kpi = [['TOTAL SUBMITTED DOCUMENTS', all.length, NAVY], ...WR_URUT.map(k => [wrLabel(k).toUpperCase(), cnt(all, k), hx(WR_WARNA[k])])];
+    const kw = (12.53 - 5 * 0.14) / 6;
+    kpi.forEach(([l, v, c], i) => { const x = 0.4 + i * (kw + 0.14);
+      sh.push({ t: 'rect', x, y: 1.62, w: kw, h: 1.12, fill: 'FFFFFF', line: GARIS, round: 6000 }, { t: 'rect', x, y: 1.62, w: kw, h: 0.07, fill: c },
+        { t: 'text', x: x + 0.08, y: 1.74, w: kw - 0.16, h: 0.4, text: l, size: 9, color: ABU, inset: 0 }, { t: 'text', x: x + 0.08, y: 2.1, w: kw - 0.16, h: 0.58, text: String(v), size: 30, bold: true, color: c, inset: 0 }); });
+    sh.push({ t: 'text', x: 0.4, y: 3.0, w: 5.8, h: 0.3, text: 'DOCUMENT STATUS DISTRIBUTION', size: 11, bold: true, color: NAVY, inset: 0 });
+    const mx = Math.max(1, ...WR_URUT.map(k => cnt(all, k)));
+    WR_URUT.forEach((k, i) => { const y = 3.45 + i * 0.62, v = cnt(all, k), w = Math.max(0.05, 3.0 * v / mx);
+      sh.push({ t: 'text', x: 0.4, y, w: 2.0, h: 0.42, text: wrLabel(k), size: 10, color: '243247', valign: 'm', inset: 0 },
+        { t: 'rect', x: 2.45, y: y + 0.04, w, h: 0.34, fill: hx(WR_WARNA[k]) },
+        { t: 'text', x: 2.5 + w, y, w: 0.7, h: 0.42, text: String(v), size: 12, bold: true, color: '243247', valign: 'm', inset: 0 }); });
+    sh.push({ t: 'text', x: 6.55, y: 3.0, w: 6.4, h: 0.3, text: 'DOCUMENT BREAKDOWN BY CATEGORY', size: 11, bold: true, color: NAVY, inset: 0 });
+    const kat = [...new Set(all.map(r => wrKat(dokKat(r.x))))], rowsN = kat.length + 3, rh = Math.max(0.2, Math.min(0.3, 3.5 / rowsN)); // judul kolom 2–3 baris ≈ 2 baris tabel
+    const head = ['Document category', 'Total submitted', ...WR_URUT.map(wrLabel)].map((t, i) => ({ text: t, bold: true, color: 'FFFFFF', fill: i < 2 ? NAVY : hx(WR_WARNA[WR_URUT[i - 2]]), align: 'c', size: 8 }));
+    const body = kat.map((c, j) => { const rs = all.filter(r => wrKat(dokKat(r.x)) === c), f = j % 2 ? LATAR : 'FFFFFF';
+      return [{ text: c, bold: true, fill: f }, { text: String(rs.length), bold: true, align: 'c', fill: f }, ...WR_URUT.map(k => ({ text: cnt(rs, k) ? String(cnt(rs, k)) : '', align: 'c', fill: f }))]; });
+    const tot = [{ text: 'Total', bold: true, fill: 'D8E0E8' }, { text: String(all.length), bold: true, align: 'c', fill: 'D8E0E8' }, ...WR_URUT.map(k => ({ text: String(cnt(all, k)), bold: true, align: 'c', fill: 'D8E0E8' }))];
+    sh.push({ t: 'table', x: 6.55, y: 3.38, colW: [1.75, 0.75, 0.75, 0.8, 0.8, 0.7, 0.85], rowH: rh, size: 9, rows: [head, ...body, tot] });
+    sh.push({ t: 'text', x: 0.4, y: 6.62, w: 6.0, h: 0.45, size: 8, color: ABU, inset: 0, text: `Tanpa For Info, Superseded & belum diajukan. Under Review ${n.cw}: menunggu respon ${n.cw} · Under Review ${n.own}: sudah direspon ${n.cw} · Pending Submission: siap diserahkan ke ${n.own} · Revise: Not Approved / revisi / clarify.` });
+    sh.push(kakiSh()); slides.push(sh);
+  }
+  // ---- slide tracking per kategori (±12 baris per slide)
+  const COLW = [1.95, 0.45, 2.95, 0.9, 0.9, 0.9, 0.9, 1.6, 1.98], PER = 12;
+  for (const [g, rs] of wrGrup(all, o)) {
+    const hal = Math.ceil(rs.length / PER);
+    for (let h = 0; h < hal; h++) {
+      const part = rs.slice(h * PER, (h + 1) * PER), sh = kepala('OUTSTANDING DOCUMENTS & ACTION TRACKING', g.toUpperCase() + (hal > 1 ? `  (${h + 1}/${hal})` : ''));
+      const H = (t, o2 = {}) => ({ text: t, bold: true, color: 'FFFFFF', fill: NAVY, align: 'c', size: 8, ...o2 });
+      const head1 = [H('Document Number', { rowSpan: 2 }), H('Rev.', { rowSpan: 2 }), H('Description', { rowSpan: 2 }), H('Submission Date', { span: 2 }), { merged: 'h' }, H('Response Date', { span: 2 }), { merged: 'h' }, H('Status', { rowSpan: 2 }), H('Remarks', { rowSpan: 2 })];
+      const head2 = [{ merged: 'v' }, { merged: 'v' }, { merged: 'v' }, H('Planned'), H('Actual'), H(n.cw), H(n.own), { merged: 'v' }, { merged: 'v' }];
+      const tk = v => v ? fmt(v) : '';
+      const body = part.map(({ x, k }, j) => { const f = j % 2 ? LATAR : 'FFFFFF';
+        return [{ text: x.nomor || '–', bold: true, fill: f }, { text: String(x.rev ?? 0), align: 'c', fill: f }, { text: x.nama, fill: f }, { text: tk(x.target), align: 'c', fill: f }, { text: tk(x.tglSubmit), align: 'c', fill: f },
+          { text: tk(x.cw), align: 'c', fill: f }, { text: tk(x.own), align: 'c', fill: f }, { text: wrStatusTxt({ x, k }), bold: true, color: hx(WR_WARNA[k]), align: 'c', fill: f }, { text: x.issue || '', fill: f, size: 7.5 }]; });
+      sh.push({ t: 'table', x: 0.4, y: 1.62, colW: COLW, rowH: 0.36, size: 8, rows: [head1, head2, ...body] });
+      if (h === hal - 1) sh.push({ t: 'text', x: 0.4, y: 6.78, w: 12.53, h: 0.28, size: 8.5, color: ABU, inset: 0, text: `${rs.length} dokumen · ${WR_URUT.map(k => cnt(rs, k) ? `${wrLabel(k)} ${cnt(rs, k)}` : '').filter(Boolean).join(' · ')}` });
+      sh.push(kakiSh()); slides.push(sh);
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(pptxBlob({ slides })); a.download = `Weekly-Report-Dokumen_W${weekOf(d) ?? ''}_${d}.pptx`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`PowerPoint dibuat: ${slides.length} slide`);
 }
 function pdfDokForm() {
   const all = allDok(), katL = [...new Set(all.map(dokKat))], scL = [...new Set([...D.disiplin, ...all.map(x => x.scope).filter(Boolean)])];
@@ -2441,7 +2523,7 @@ function printJadwal(o) {
 }
 
 /* ---------- export: laporan yang disusun di #print dicetak (PDF) atau diubah jadi .xlsx (tombol Excel di dialog) ---------- */
-let XLS = false, PENCETAK = '';
+let XLS = false, PENCETAK = '', DLG_RV = '';
 const waktu = iso => iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
 const dicetak = () => `Dicetak ${waktu(new Date().toISOString())} oleh ${esc(PENCETAK || D.sync.user || '–')}`;
 const sumberTim = () => syncOn() ? `Sheet tim, sinkron terakhir ${waktu(D.sync.lastOk)}` : 'data di perangkat ini (belum sinkron ke Sheet tim)';
@@ -2487,7 +2569,8 @@ function openDlg(html, onSave) {
 }
 $('#dlg').addEventListener('close', () => {
   const dlg = $('#dlg');
-  if ((dlg.returnValue === 'save' || dlg.returnValue === 'xls') && dlgSubmit) { XLS = dlg.returnValue === 'xls';
+  DLG_RV = dlg.returnValue;
+  if ((dlg.returnValue === 'save' || dlg.returnValue === 'xls' || dlg.returnValue === 'ppt') && dlgSubmit) { XLS = dlg.returnValue === 'xls';
     const pc = $('#dlg-form').elements.pencetak; if (pc) { PENCETAK = pc.value.trim(); if (PENCETAK !== D.settings.pencetak) { D.settings.pencetak = PENCETAK; persist(); } } try { dlgSubmit(new FormData($('#dlg-form'))); } finally { XLS = false; } }
   dlg.returnValue = ''; dlgSubmit = null;
 });
@@ -2667,7 +2750,8 @@ document.addEventListener('click', e => {
       openDlg(pdfForm(r), fd => printReport(r, { week: fd.has('week') ? fd.get('week') : UI.week, week2: fd.get('week2') || '', fbar: fd.get('fbar') || '', tgl: fd.get('tgl') || UI.harianTgl || tgl(), pic: fd.get('pic') || '' }));
       break;
     }
-    case 'wr-dok': openDlg(pdfWrForm(), async fd => { const o = { tgl: fd.get('tgl') || tgl(), isi: fd.get('isi'), kat: fd.getAll('kat'), ringkas: !!fd.get('ringkas') }; const x = XLS; await simpanWr(fd); XLS = x; printWr(o); XLS = false; }); break;
+    case 'wr-dok': openDlg(pdfWrForm(), async fd => { const o = { tgl: fd.get('tgl') || tgl(), isi: fd.get('isi'), kat: fd.getAll('kat'), ringkas: !!fd.get('ringkas') }, x = XLS, rv = DLG_RV; await simpanWr(fd);
+      if (rv === 'ppt') pptWr(o); else { XLS = x; printWr(o); XLS = false; } }); break;
     case 'pdf-dok': openDlg(pdfDokForm(), fd => printDok({ f: fd.get('f') || '', jn: fd.get('jn') || '', sc: fd.get('sc') || '', pic: fd.get('pic') || '', q: String(fd.get('q') || '').trim(), grp: fd.get('grp') })); break;
     case 'pdf-jadwal': openDlg(pdfJadwalForm(), fd => printJadwal({ from: fd.get('from'), look: fd.get('look'), dis: fd.get('dis'), grp: fd.get('grp'), task: fd.has('task') })); break;
     case 'tl-pick': tlPick(el.dataset.w || tlWeek(), el.dataset.pek || ''); break;
