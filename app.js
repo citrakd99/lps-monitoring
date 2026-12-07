@@ -447,7 +447,7 @@ function normalize(s) {
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { toast('Gagal menyimpan: ' + e.message); }
 }
-function save() { TLc = null; hitungJanji(); if (RO) { persist(); return; } stamp(); PPc = null; persist(); scheduleSync(); } // PPc: urutan titik memakai _u yang baru dicap // SPV: hanya pengaturan perangkat
+function save() { TLc = null; MPOc = null; hitungJanji(); if (RO) { persist(); return; } stamp(); PPc = null; persist(); scheduleSync(); } // PPc: urutan titik memakai _u yang baru dicap // SPV: hanya pengaturan perangkat
 
 /* ---------- sinkron tim (Google Sheets via Apps Script, lihat gas/Code.gs) ----------
    Setiap record (task / daily log) diberi _u (waktu ubah) & _by (nama). Perubahan dideteksi dengan
@@ -604,7 +604,7 @@ function terapLebar() {
   if (b) { b.innerHTML = `<svg viewBox="0 0 24 24">${LEBAR_SVG[v]}</svg>`; b.title = `Lebar tampilan: ${LEBAR[v]} (klik untuk ganti)`; b.setAttribute('aria-label', b.title); }
 }
 function render() {
-  PPc = null;
+  PPc = null; MPOc = null;
   terapLebar();
   applyJd();
   TLc = null;
@@ -1497,7 +1497,21 @@ function normDok(x) {
 }
 const mpId = (d, item) => `m${d}_${item}`; // (model lama: input aktual per aktivitas di aplikasi – tidak dipakai lagi)
 const mpAkt = (d, item) => D.manpower.find(x => x.id === mpId(d, item))?.aktual ?? null;
-const mpPlanW = (it, w) => +(it.plan?.[w] || 0);
+/* KOREKSI RENCANA (adjust plan) di aplikasi: menimpa angka MP-Master per aktivitas per minggu, tersinkron ke tim lewat tabel
+   Manpower (id = plan_<aktivitas>_<minggu>, tgl = 'W<minggu>', aktual = orang/hari). Sheet MP-Master di Drive tidak diubah. */
+let MPOc = null;
+const mpOv = () => MPOc || (MPOc = new Map(D.manpower.filter(x => String(x.id).startsWith('plan_') && x.aktual != null).map(x => [x.id, x])));
+const mpOvId = (item, w) => `plan_${item}_${w}`;
+const mpPlanAsli = (it, w) => +(it.plan?.[w] || 0);
+const mpPlanW = (it, w) => { const o = mpOv().get(mpOvId(it.id, w)); return o ? +o.aktual : mpPlanAsli(it, w); };
+const mpDiubah = (it, w) => mpOv().has(mpOvId(it.id, w));
+function setMpPlan(item, w, v, cat) { // v null = kembali ke MP-Master
+  const id = mpOvId(item, w), it = mpItems().find(i => i.id === item), r = D.manpower.find(x => x.id === id);
+  if (v == null || (it && v === mpPlanAsli(it, w))) { if (r) D.manpower = D.manpower.filter(x => x !== r); }
+  else if (r) { r.aktual = v; if (cat != null) r.catatan = cat; }
+  else D.manpower.push({ id, tgl: 'W' + w, item, aktual: v, catatan: cat || '' });
+  MPOc = null;
+}
 /* MANPOWER: rencana harian = MP-Master (orang per hari, berlaku untuk tiap hari di minggu tsb);
    aktual = sheet "Manpower" laporan harian di Google Drive (hanya baca): date, normal, lembur, updated_by, updated_at,
    staff_normal, staff_lembur, pekerja_normal, pekerja_lembur, detail (JSON per jabatan [normal, lembur]).
@@ -1555,7 +1569,8 @@ async function mpPLoad() {
   }
   try { localStorage.setItem(MPP_KEY, JSON.stringify(MPP)); } catch { /* penyimpanan penuh */ }
 }
-const mpPlanG = (w, staf) => mpItems().filter(i => (i.grup === 'STAF') === staf).reduce((s, i) => s + mpPlanW(i, w), 0);
+const mpStafX = i => i.grup === 'STAF';
+const mpPlanG = (w, staf) => mpItems().filter(i => mpStafX(i) === staf).reduce((s, i) => s + mpPlanW(i, w), 0);
 const mpPlanD = d => { const w = weekOf(d), st = w == null ? 0 : mpPlanG(w, true), pk = w == null ? 0 : mpPlanG(w, false); return { staf: st, pek: pk, all: st + pk }; };
 const mpHari = d => mpAktD(d)?.normal ?? null;
 /* per minggu: rencana (orang/hari) vs rata-rata aktual harian dari hari yang ada laporan */
@@ -1935,8 +1950,10 @@ function vMp() {
   const d = UI.mpTgl || tgl(), w = weekOf(d), P = mpPlanD(d), A = mpAktD(d), cw = weekOf(tgl());
   const det = (o, k) => { if (UI.mpK && UI.mpK !== k) return ''; const e = Object.entries(o || {}).filter(([, v]) => v[0] || v[1]).sort((x, y) => y[1][0] - x[1][0]), j = i => e.reduce((t, [, v]) => t + (+v[i] || 0), 0);
     return `<div class="mp-box mpk-${k}"><div class="mp-h">${mpTag(k)}<b>${j(0)} org</b>${j(1) ? `<small class="muted">+${j(1)} lembur</small>` : ''}</div>${e.map(([n, v]) => `<div class="mp-row" style="grid-template-columns:1fr 3em 6em"><span>${esc(n)}</span><b class="n">${+v[0] || 0}</b><small class="muted n">${+v[1] ? '+' + (+v[1]) + ' lembur' : ''}</small></div>`).join('') || '<p class="muted">–</p>'}</div>`; };
-  const ren = k => { if (UI.mpK && UI.mpK !== k) return ''; const L = mpItems().filter(i => (i.grup === 'STAF') === (k === 's') && mpPlanW(i, w) > 0);
-    return `<div class="mp-box mpk-${k}"><div class="mp-h">${mpTag(k)}<b>${L.reduce((t, i) => t + mpPlanW(i, w), 0)} org/hari</b></div>${L.map(i => `<div class="mp-row" style="grid-template-columns:1fr 3em"><span>${esc(i.nama)}<small class="muted"> · ${esc(k === 's' ? 'Site Management' : [i.grup, i.sub].filter(Boolean).join(' '))}</small></span><b class="n">${mpPlanW(i, w)}</b></div>`).join('') || '<p class="muted">Tidak ada rencana di minggu ini.</p>'}</div>`; };
+  const ren = k => { if (UI.mpK && UI.mpK !== k) return ''; const L = mpItems().filter(i => mpStafX(i) === (k === 's') && (UI.mpPlanAll || mpPlanW(i, w) > 0 || mpPlanAsli(i, w) > 0 || mpDiubah(i, w)));
+    return `<div class="mp-box mpk-${k}"><div class="mp-h">${mpTag(k)}<b>${L.reduce((t, i) => t + mpPlanW(i, w), 0)} org/hari</b></div>${L.map(i => { const ub = mpDiubah(i, w);
+      return `<div class="mp-row mpp${ub ? ' ubah' : ''}" style="grid-template-columns:1fr 4.5em"><span>${esc(i.nama)}<small class="muted"> · ${esc(k === 's' ? 'Site Management' : [i.grup, i.sub].filter(Boolean).join(' '))}${ub ? ` · <b>disesuaikan</b> (MP-Master ${mpPlanAsli(i, w)}) <a href="#" data-act="mpp-reset" data-item="${esc(i.id)}" data-w="${w}">kembalikan</a>` : ''}</small></span>
+        ${RO ? `<b class="n">${mpPlanW(i, w)}</b>` : `<input type="number" min="0" max="999" step="1" inputmode="numeric" value="${mpPlanW(i, w)}" data-mpp="${esc(i.id)}" data-w="${w}" aria-label="Rencana ${esc(i.nama)} W${w}">`}</div>`; }).join('') || '<p class="muted">Tidak ada rencana di minggu ini.</p>'}</div>`; };
   const pk = mpPk(P), ak = mpAk(A), all = !UI.mpK;
   // jendela grafik & tabel: 4 minggu ke belakang s/d minggu tanggal terpilih
   const wA = Math.max(D.meta.weeks[0].w, (w ?? cw) - 3), wB = w ?? cw, dA = weekObj(wA)?.start, dB = [weekObj(wB)?.end, tgl()].filter(Boolean).sort()[0];
@@ -1952,7 +1969,7 @@ function vMp() {
   </div>
   <div class="prio-f">${Object.entries(MP_K).map(([k, l]) => `<button type="button" data-act="mp-k" data-v="${k}" class="${UI.mpK === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div class="grid kpis">
-    <div class="kpi"><b>${pk}</b><span>Rencana harian W${w ?? '–'}${all ? '' : ' · ' + MP_K[UI.mpK]}</span></div>
+    <div class="kpi"><b>${pk}</b><span>Rencana harian W${w ?? '–'}${all ? '' : ' · ' + MP_K[UI.mpK]}${w != null && mpItems().some(i => mpDiubah(i, w)) ? ' · <b>disesuaikan</b>' : ''}</span></div>
     <div class="kpi ${A ? mpCls(ak, pk) : 'warn'}"><b>${A ? ak : '–'}</b><span>${A ? `Aktual${all ? '' : ' ' + MP_K[UI.mpK].toLowerCase()} · ${pct(pk ? ak / pk : null)} rencana · selisih ${ak - pk > 0 ? '+' : ''}${ak - pk}` : 'Aktual belum dilaporkan'}</span></div>
     ${all ? `<div class="kpi mpk-s"><b>${A ? A.sn : '–'}<small class="muted" style="font-size:13px"> / ${P.staf}</small></b><span>${mpTag('s')} aktual / rencana</span></div>
     <div class="kpi mpk-p"><b>${A ? A.pn : '–'}<small class="muted" style="font-size:13px"> / ${P.pek}</small></b><span>${mpTag('p')} aktual / rencana</span></div>` : ''}
@@ -1960,7 +1977,14 @@ function vMp() {
   </div>
   ${A?.det ? `<details class="card" open><summary><b>Aktual per jabatan · ${fmt(d)}</b> <small class="muted">${A.by ? 'dilaporkan ' + esc(A.by) : ''}${A.at ? ' · ' + esc(A.at) : ''}</small></summary><div class="two">${det(A.det.s, 's')}${det(A.det.p, 'p')}</div></details>`
     : A ? `<p class="muted" style="font-size:13px">Laporan ${fmt(d)} tidak berisi rincian jabatan (hanya total staf & pekerja).</p>` : ''}
-  ${w != null && mpItems().length ? `<details class="card"><summary><b>Rencana W${w} per aktivitas (MP-Master)</b></summary><div class="two">${ren('s')}${ren('p')}</div></details>` : ''}
+  ${w != null && mpItems().length ? (() => { const nUb = mpItems().filter(i => mpDiubah(i, w)).length, last = D.meta.weeks.at(-1).w;
+    return `<details class="card" data-mpp-box${UI.mppBuka ? ' open' : ''}><summary><b>Rencana W${w} per aktivitas</b> <small class="muted">MP-Master${nUb ? ` · <b>${nUb} disesuaikan di aplikasi</b>` : ''}</small></summary>
+    ${RO ? '' : `<div class="bar" style="margin:8px 0 0;font-size:13px"><span class="muted">Ubah angka di bawah untuk menyesuaikan rencana (orang/hari). Berlaku untuk</span>
+      <select data-ui="mppTo" aria-label="Berlaku sampai minggu">${opt('', UI.mppTo || '', `W${w} saja`)}${D.meta.weeks.filter(x => x.w > w).map(x => opt(x.w, UI.mppTo || '', `W${w} s/d W${x.w}`)).join('')}</select>
+      <label class="muted"><input type="checkbox" data-act="mpp-all" ${UI.mpPlanAll ? 'checked' : ''} style="width:auto;min-height:0"> tampilkan semua aktivitas</label>
+      ${nUb ? `<button type="button" class="btn sm" data-act="mpp-reset-w" data-w="${w}">Kembalikan W${w} ke MP-Master</button>` : ''}</div>`}
+    <div class="two">${ren('s')}${ren('p')}</div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">Sheet MP-Master di Drive tidak diubah; penyesuaian disimpan di aplikasi & tersinkron ke tim. Kosongkan angka = kembali ke MP-Master.</p></details>`; })() : ''}
   <div class="card"><h3>Rencana vs aktual harian${all ? '' : ' · ' + MP_K[UI.mpK]} · W${wA}–W${wB}</h3>${mpChart(hariL)}</div>
   <div class="card"><h3>Harian${all ? '' : ' · ' + MP_K[UI.mpK]} · W${wA}–W${wB}</h3><div class="scroll"><table class="tbl">
     <tr><th>Tanggal</th><th class="n">Rencana</th><th class="n">Aktual</th><th class="n">Selisih</th><th class="n">%</th>${all ? `<th class="n">${mpTag('s')} a/r</th><th class="n">${mpTag('p')} a/r</th>` : ''}<th class="n">Lembur</th><th>Input</th></tr>
@@ -2727,6 +2751,9 @@ document.addEventListener('click', e => {
     case 'll-set': llSet(); break;
     case 'mp-set': mpSet(); break;
     case 'mp-k': UI.mpK = el.dataset.v; render(); break;
+    case 'mpp-all': UI.mpPlanAll = el.checked; UI.mppBuka = true; render(); break;
+    case 'mpp-reset': e.preventDefault(); setMpPlan(el.dataset.item, +el.dataset.w, null); UI.mppBuka = true; save(); render(); toast('Kembali ke MP-Master'); break;
+    case 'mpp-reset-w': { const w = +el.dataset.w; if (!confirm(`Kembalikan semua rencana W${w} ke MP-Master?`)) break; mpItems().forEach(i => setMpPlan(i.id, w, null)); UI.mppBuka = true; save(); render(); toast(`Rencana W${w} kembali ke MP-Master`); break; }
     case 'mp-load': mpLoad(true); break;
     case 'mp-go': UI.mpTgl = el.dataset.v; render(); scrollTo({ top: 0, behavior: 'smooth' }); break;
     case 'll-load': llLoad(true); break;
@@ -2892,6 +2919,11 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.ui) { UI[el.dataset.ui] = el.value; render(); return; }
   if (RO) return; // SPV: tidak ada isian yang mengubah data
+  if (el.dataset.mpp) { // koreksi rencana manpower: berlaku untuk minggu ini (s/d minggu pilihan); kosong = kembali ke MP-Master
+    const w0 = +el.dataset.w, w1 = UI.mppTo && +UI.mppTo > w0 ? +UI.mppTo : w0, v = el.value === '' ? null : Math.max(0, Math.round(+el.value));
+    for (let x = w0; x <= w1; x++) setMpPlan(el.dataset.mpp, x, v);
+    UI.mppBuka = true; save(); render(); toast(`Rencana ${mpItems().find(i => i.id === el.dataset.mpp)?.nama || ''} ${v == null ? 'kembali ke MP-Master' : '= ' + v + ' org/hari'} · W${w0}${w1 > w0 ? '–W' + w1 : ''}`); return;
+  }
   if (el.dataset.mp) { // aktual manpower per aktivitas per tanggal; kosong = hapus
     const d = UI.mpTgl || tgl(), id = mpId(d, el.dataset.mp), v = el.value === '' ? null : Math.max(0, Math.round(+el.value));
     const r = D.manpower.find(x => x.id === id);
@@ -2935,7 +2967,7 @@ document.addEventListener('input', e => {
   render();
   const s = document.querySelector(`[data-ui="${k}"]`); s.focus(); s.setSelectionRange(pos, pos);
 });
-document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.tl-jd')) UI.jdBuka[d.dataset.pek] = d.open; }, true);
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.tl-jd')) UI.jdBuka[d.dataset.pek] = d.open; if (d.matches?.('details[data-mpp-box]')) UI.mppBuka = d.open; }, true);
 let lebarAkhir = innerWidth, tRes = null; // jendela diubah ukurannya → grafik digambar ulang sesuai lebar baru
 addEventListener('resize', () => { clearTimeout(tRes); tRes = setTimeout(() => { if (D && Math.abs(innerWidth - lebarAkhir) > 40 && !$('#dlg').open && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { lebarAkhir = innerWidth; render(); } }, 250); });
 $('#f-week').addEventListener('change', e => { UI.week = e.target.value; UI.kTo = ''; UI.kRgBuka = false; UI.wPilih = true; render(); });
