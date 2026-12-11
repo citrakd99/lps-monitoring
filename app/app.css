@@ -3,7 +3,7 @@
   --text: #17202b; --muted: #5d6b7c; --brand: #163a5f; --brand-2: #f2b441;
   --ok: #1d7a4a; --ok-bg: #e3f4ea; --warn: #9a5b00; --warn-bg: #fff2d6;
   --bad: #b3261e; --bad-bg: #fde7e5; --info: #1f5fa8; --info-bg: #e3eefb;
-  --prog: #0e6e77; --prog-bg: #dff3f4; --plan: #1f5fa8; --grid: #e6eaf0;
+  --prog: #0e6e77; --prog-bg: #dff3f4; --plan: #1f5fa8; --grid: #e6eaf0; --mp-avg: #7b3fb5;
   --radius: 12px; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
   color-scheme: light;
 }
@@ -13,7 +13,7 @@
     --text: #e6ebf1; --muted: #98a6b5; --brand: #9cc3ea; --brand-2: #f2b441;
     --ok: #6fd39c; --ok-bg: #173a28; --warn: #f2c063; --warn-bg: #3d2f12;
     --bad: #ff8a80; --bad-bg: #42201d; --info: #8dbaf2; --info-bg: #1b2d44;
-    --prog: #6fd0d8; --prog-bg: #133638; --plan: #8dbaf2; --grid: #26313c;
+    --prog: #6fd0d8; --prog-bg: #133638; --plan: #8dbaf2; --grid: #26313c; --mp-avg: #c9a2f0;
     --shadow: none; color-scheme: dark;
   }
 }
@@ -22,7 +22,7 @@
   --text: #e6ebf1; --muted: #98a6b5; --brand: #9cc3ea; --brand-2: #f2b441;
   --ok: #6fd39c; --ok-bg: #173a28; --warn: #f2c063; --warn-bg: #3d2f12;
   --bad: #ff8a80; --bad-bg: #42201d; --info: #8dbaf2; --info-bg: #1b2d44;
-  --prog: #6fd0d8; --prog-bg: #133638; --plan: #8dbaf2; --grid: #26313c;
+  --prog: #6fd0d8; --prog-bg: #133638; --plan: #8dbaf2; --grid: #26313c; --mp-avg: #c9a2f0;
   --shadow: none; color-scheme: dark;
 }
 
@@ -474,3 +474,37 @@ html[data-lebar="penuh"] main { max-width: none; padding-left: 24px; padding-rig
 /* rencana manpower yang disesuaikan di aplikasi */
 .mp-row.mpp input { text-align: right; min-height: 32px; padding: 4px 6px; }
 .mp-row.mpp.ubah input { border-color: var(--warn); background: var(--warn-bg); font-weight: 700; }
+/* PDF manpower histogram */
+@media print {
+  #print .mph-svg { width: 100%; height: auto; display: block; margin: 4px 0 8px; }
+  #print .mph-svg rect, #print .mph-svg text { stroke: none; }
+  #print .mph-svg polyline, #print .mph-svg line { stroke-linecap: round; }
+  #print .mph-kpi { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 6px; }
+  #print .mph-kpi div { border: 1px solid #d8dee7; border-radius: 6px; padding: 3px 8px; }
+  #print .mph-kpi span { display: block; font-size: 7.5pt; color: #5d6b7d; text-transform: uppercase; }
+  #print .mph-kpi b { display: block; font-size: 13pt; color: #0f1d33; line-height: 1.15; }
+  #print .mph-kpi small { font-size: 7.5pt; color: #5d6b7d; }
+  #print .mph-t { margin-top: 4px; font-size: 7pt; line-height: 1.15; table-layout: fixed; }
+  #print .mph-t th, #print .mph-t td { padding: 1px 2px; text-align: center; white-space: nowrap; }
+  #print .mph-t tbody th { text-align: left; background: #f4f6f8 !important; }
+  #print .mph-t th:first-child { width: 36mm; }
+  #print .mph-t th.now, #print .mph-a th.now { background: #e2c27a !important; color: #111; }
+  #print .mph-t tr.tot td { background: #e8edf3 !important; }
+  #print .mph-t td.ok { color: #11734b; font-weight: 700; } #print .mph-t td.bad { color: #b3261e; font-weight: 700; }
+  #print .mph-a { font-size: 6.5pt; table-layout: fixed; line-height: 1.15; }
+  #print .mph-a th, #print .mph-a td { padding: 1px 1px; text-align: center; white-space: nowrap; }
+  #print .mph-a td:first-child, #print .mph-a th:first-child { text-align: left; width: 40mm; white-space: normal; }
+  #print .mph-a td.on { background: #fde3c4 !important; }
+  #print .mph-a td.ubah { outline: 1.5px solid #b3261e; outline-offset: -1.5px; font-weight: 700; }
+  #print .mph-a tr.sb td { background: #e8edf3 !important; font-weight: 700; text-align: left; }
+  #print .mph-a tr.tot td { background: #0f1d33 !important; color: #fff; font-weight: 700; }
+  #print .mph td:nth-child(-n+2) { white-space: nowrap; }
+}
+/* manpower: rata-rata mingguan & target Sabtu/Minggu */
+svg.chart text.mp-avg { font-size: 11px; font-weight: 700; fill: var(--mp-avg); stroke: var(--surface); stroke-width: 3px; paint-order: stroke; }
+.legend i.dash { background: none !important; border-top: 3px dashed; height: 0; width: 18px; vertical-align: middle; }
+.legend i.dash.thin { border-top-width: 2px; border-top-style: dotted; }
+.mp-wkd { margin-top: 10px; }
+.mp-wkd input { width: 100%; }
+.mp-wkd input { text-align: right; min-height: 32px; padding: 4px 6px; }
+.mp-wkd .mp-row.ubah input:not(:placeholder-shown) { border-color: var(--warn); background: var(--warn-bg); font-weight: 700; }
